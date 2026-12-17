@@ -294,6 +294,12 @@ scenario("busy application port fails closed as inconclusive", async () => {
     );
   } finally {
     try { process.kill(-server.pid, "SIGTERM"); } catch { server.kill("SIGTERM"); }
+    for (let attempt = 0; attempt < 20 && !(await portIsFree(4173)); attempt += 1) {
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, 250));
+    }
+    if (!(await portIsFree(4173))) {
+      try { process.kill(-server.pid, "SIGKILL"); } catch { server.kill("SIGKILL"); }
+    }
   }
 });
 
@@ -317,7 +323,15 @@ scenario("top-level webServer array fails closed as inconclusive", () => {
   );
 });
 
+async function portIsFree(port) {
+  return new Promise((resolvePromise) => {
+    const socket = spawn("node", ["-e", `require('net').connect(${port},'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))`]);
+    socket.on("close", (code) => resolvePromise(code !== 0));
+  });
+}
+
 scenario("SIGINT and SIGTERM interrupt with cleanup and exit 130/143", async () => {
+  assert(await portIsFree(4173), "port 4173 is occupied before the signal scenario; stop the leftover server first");
   const made = deliveryVariant("sigint");
   for (const [signal, expectedCode] of [["SIGINT", 130], ["SIGTERM", 143]]) {
     const tmpBefore = readdirSync(tmpdir()).filter((name) => name.startsWith("mutend-") && !name.startsWith("mutend-accept-")).sort();
@@ -328,7 +342,13 @@ scenario("SIGINT and SIGTERM interrupt with cleanup and exit 130/143", async () 
     });
     let stdout = "";
     child.stdout.on("data", (chunk) => { stdout += chunk; });
-    await new Promise((resolvePromise) => setTimeout(resolvePromise, 1500));
+    // Interrupt only once the cell's application server is actually up, so
+    // webServer cleanup (not just preparation abort) is exercised.
+    const deadline = Date.now() + 120_000;
+    while (await portIsFree(4173)) {
+      if (Date.now() > deadline) throw new Error("cell application server never started on 4173");
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, 200));
+    }
     const closed = new Promise((resolvePromise) => child.on("close", (code) => resolvePromise(code)));
     child.kill(signal);
     const code = await closed;
@@ -339,6 +359,7 @@ scenario("SIGINT and SIGTERM interrupt with cleanup and exit 130/143", async () 
     await new Promise((resolvePromise) => setTimeout(resolvePromise, 500));
     const tmpAfter = readdirSync(tmpdir()).filter((name) => name.startsWith("mutend-") && !name.startsWith("mutend-accept-")).sort();
     assert(JSON.stringify(tmpAfter) === JSON.stringify(tmpBefore), `leftover mutend temp dirs after ${signal}: before=${tmpBefore} after=${tmpAfter}`);
+    assert(await portIsFree(4173), `application server on 4173 survived ${signal} (orphaned webServer)`);
   }
 });
 

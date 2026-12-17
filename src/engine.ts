@@ -231,6 +231,7 @@ export async function runEngine(options: EngineOptions): Promise<{ report: Repor
           env: baseChildEnv(cellHome, cellTmp),
           timeoutMs: TIMEOUTS.buildMs,
           abortSignal: options.abortSignal,
+          trackDescendants: true,
         });
         throwIfAborted(options.abortSignal);
         if (build.spawnError || build.timedOut || build.exitCode !== 0) {

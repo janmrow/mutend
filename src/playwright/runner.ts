@@ -108,6 +108,7 @@ export async function runCellPlaywright(options: {
     timeoutMs: TIMEOUTS.testMs,
     maxOutputBytes: MAX_CAPTURED_OUTPUT_BYTES,
     abortSignal: options.abortSignal,
+    trackDescendants: true,
   });
   const durationMs = Date.now() - started;
   const diagnostic = tailDiagnostic(proc.stdout, proc.stderr);
