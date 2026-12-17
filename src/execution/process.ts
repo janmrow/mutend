@@ -244,7 +244,10 @@ export function runProcess(options: RunProcessOptions): Promise<ProcessResult> {
       });
     };
 
+    let escalationStarted = false;
     const escalate = (): void => {
+      if (escalationStarted) return;
+      escalationStarted = true;
       killGroup(child, "SIGTERM");
       graceTimer = setTimeout(() => killGroup(child, "SIGKILL"), graceMs);
       graceTimer.unref?.();
@@ -342,11 +345,28 @@ export function runProcess(options: RunProcessOptions): Promise<ProcessResult> {
     const complete = (partial: Partial<ProcessResult>): void => {
       if (completionStarted) return;
       completionStarted = true;
+      // The child already exited: a deadline expiring during cleanup must
+      // not retroactively turn a completed run into a timeout.
+      clearTimeout(timeoutTimer);
       void (async () => {
         await cleanupDescendants();
         // Let stdio drain briefly after `exit`; descendants are gone by now,
         // so inherited pipes end and `close` follows promptly.
-        await Promise.race([closedPromise, delay(500)]);
+        let drainTimer: NodeJS.Timeout | null = null;
+        const drainTimeout = new Promise<void>((resolvePromise) => {
+          drainTimer = setTimeout(resolvePromise, 500);
+        });
+        let closed = false;
+        void closedPromise.then(() => {
+          closed = true;
+        });
+        await Promise.race([closedPromise, drainTimeout]);
+        if (drainTimer) clearTimeout(drainTimer);
+        if (!closed) {
+          // Destroying undrained streams may drop buffered output; say so.
+          stdout.truncated = true;
+          stderr.truncated = true;
+        }
         try {
           child.stdout?.destroy();
         } catch {
