@@ -8,7 +8,7 @@ OpenCode V2 loads project configuration from `opencode.jsonc` and project instru
 
 - `developer` is the default primary agent and the only role allowed to delegate. It has broad local edit and shell autonomy for implementation, verification and Git work, with approval-gated publication and hard-denied risky operations.
 - `tester` is an independent quality engineering subagent. It can read and search the repository, run permitted test and verification commands, and edit only test files and dedicated test-support paths. Final verification on a committed candidate must be read-only.
-- `reviewer` is an independent read-only senior engineering reviewer. It can inspect files, Git history and diffs, and run exact non-mutating verification commands, but cannot edit files, mutate Git state or delegate.
+- `reviewer` is an independent read-only senior engineering reviewer. It can inspect files, Git history and diffs, and run exact verification commands (build and test commands may write ignored artifacts but must not modify tracked files), but cannot edit files, mutate Git state or delegate.
 
 Built-in `build`, `plan`, `general` and `explore` agents are disabled so the project roles are explicit. Hidden internal OpenCode session helpers remain available. Project policies restrict model providers to `opencode-go`.
 
@@ -52,9 +52,9 @@ The developer is configured for convenient local autonomy: editing project files
 Meaningful safeguards remain:
 
 - hard-denied by project policies: force pushes, destructive push refspecs, common pushes to `main`, PR merging, privilege escalation, Git `--output` writes and common credential-file access;
-- approval-gated by the developer's permissions: publishing, global npm/Git configuration changes and recursive/destructive filesystem or Git operations such as `rm -rf`, `git reset --hard`, `git clean` and `git branch -D`;
+- approval-gated by the developer's permissions: publishing, global npm/Git configuration changes and recursive/destructive filesystem or Git operations such as `rm -rf`, `git restore`, `git checkout --`, `git reset --hard`, `git clean` and `git branch -D`;
 - `external_directory` is `ask` by default; only `/tmp` and `/tmp/*` are allowed for the developer;
-- the tester and reviewer use explicit deny-all allowlists. The tester may edit only test files and dedicated test-support paths; the reviewer is read-only. Neither can mutate Git state, install dependencies, publish or delegate;
+- the tester and reviewer use explicit deny-all allowlists. The tester may edit only test files and dedicated test-support paths; the reviewer is read-only. Neither can mutate Git state, install dependencies, publish or delegate. Both may use read-only web fetch/search for independent inspection;
 - OpenCode's default `.env` read rule asks for approval; `.env.example` remains readable.
 
 Permissions are guardrails, not a security sandbox. Shell commands run with the host user's authority, and the built-in shell scanner and wildcard patterns have limits: compound commands are checked segment by segment, but redirection, command substitution, dynamic evaluation, scripts, alternative interpreters and combined or unusual flag spellings are not reliably isolated. The policy patterns catch common dangerous forms rather than every possible spelling; for example, a bare `git push` does not name a branch, so protected-branch protection there relies on the approval gate and the topic-branch workflow. `ask` is an approval prompt, not a hard block; choosing **Allow always** saves a project-scoped allow rule. Never bypass a permission denial, use unrestricted auto-approval or permanently save broad approvals. Use a container, VM or separate user for untrusted code; if pushes must be impossible by accident, a pre-push hook is stronger than a policy pattern.

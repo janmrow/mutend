@@ -111,7 +111,9 @@
         { "action": "shell", "resource": "rm --recursive *", "effect": "ask" },
         { "action": "shell", "resource": "git reset --hard *", "effect": "ask" },
         { "action": "shell", "resource": "git clean *", "effect": "ask" },
-        { "action": "shell", "resource": "git branch -D *", "effect": "ask" }
+        { "action": "shell", "resource": "git branch -D *", "effect": "ask" },
+        { "action": "shell", "resource": "git restore *", "effect": "ask" },
+        { "action": "shell", "resource": "git checkout -- *", "effect": "ask" }
       ]
     },
 
@@ -155,7 +157,7 @@
         { "action": "shell", "resource": "git rev-parse *", "effect": "allow" },
         { "action": "shell", "resource": "git merge-base *", "effect": "allow" },
         { "action": "shell", "resource": "git ls-files *", "effect": "allow" },
-        // Targeted test runs and full non-mutating checks.
+        // Targeted test runs and full verification checks.
         { "action": "shell", "resource": "npm test *", "effect": "allow" },
         { "action": "shell", "resource": "npm run test *", "effect": "allow" },
         { "action": "shell", "resource": "npm run test:*", "effect": "allow" },
@@ -199,7 +201,8 @@
         { "action": "shell", "resource": "git rev-parse *", "effect": "allow" },
         { "action": "shell", "resource": "git merge-base *", "effect": "allow" },
         { "action": "shell", "resource": "git ls-files *", "effect": "allow" },
-        // Exact, non-mutating verification commands only; no targeted variants or --fix.
+        // Exact verification commands only; no targeted variants or --fix.
+        // Build and test commands may write ignored artifacts but must not modify tracked files.
         { "action": "shell", "resource": "npm test", "effect": "allow" },
         { "action": "shell", "resource": "npm run test", "effect": "allow" },
         { "action": "shell", "resource": "npm run test:unit", "effect": "allow" },
