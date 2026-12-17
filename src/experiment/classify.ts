@@ -58,10 +58,6 @@ export function classifyCell(evidence: ReporterEvidence, target: CellTarget, pro
       return inconclusive("unsupported_server", `The webServer URL "${webServer.url}" is not a loopback address.`);
     }
   }
-  if (evidence.globalErrors.length > 0) {
-    return inconclusive("global_error", firstLine(evidence.globalErrors[0]?.message ?? ""));
-  }
-
   const selected = evidence.tests.filter((test) => test.project === target.project && test.file === target.file);
   if (evidence.tests.length !== selected.length) {
     return inconclusive("wrong_selection", "The runner discovered tests outside the selected project or file.");
@@ -88,6 +84,12 @@ export function classifyCell(evidence: ReporterEvidence, target: CellTarget, pro
   if (!result) return inconclusive("evidence_inconsistent");
   if (result.retry !== 0) {
     return inconclusive("disallowed_retry", `Attempt retry index is ${result.retry}.`);
+  }
+  // Selection/identity problems above are more specific than a global error
+  // (e.g. Playwright reports "no tests found" as a global error). Once the
+  // intended test is identified, any global error competes with its outcome.
+  if (evidence.globalErrors.length > 0) {
+    return inconclusive("global_error", firstLine(evidence.globalErrors[0]?.message ?? ""));
   }
   if (result.status === "skipped") {
     return inconclusive("test_skipped", "The test was skipped at runtime.");

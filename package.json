@@ -13,13 +13,12 @@
     "node": ">=24.0.0"
   },
   "files": [
-    "dist/cli.js",
+    "dist/*.js",
     "dist/protocol/",
     "dist/experiment/",
     "dist/execution/",
     "dist/playwright/",
     "dist/reporting/",
-    "dist/engine.js",
     "schemas/",
     "skills/mutend/",
     "README.md",

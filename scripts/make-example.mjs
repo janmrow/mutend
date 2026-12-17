@@ -55,9 +55,14 @@ export function makeExample(templateDir, outDir, options = {}) {
     experiment.test.assertionLine = firstExpectLine(testText);
     if (experiment.candidate) {
       const count = testText.split(experiment.candidate.before).length - 1;
-      if (count !== 1) throw new Error(`Candidate "before" occurs ${count} times in the template test file.`);
-      const candidateText = testText.replace(experiment.candidate.before, experiment.candidate.after);
-      experiment.candidate.assertionLine = firstExpectLine(candidateText);
+      if (count === 1) {
+        // Literal replacement without $-substitution surprises.
+        const at = testText.indexOf(experiment.candidate.before);
+        const candidateText = testText.slice(0, at) + experiment.candidate.after + testText.slice(at + experiment.candidate.before.length);
+        experiment.candidate.assertionLine = firstExpectLine(candidateText);
+      }
+      // count !== 1: leave the template values; preflight will report it, or
+      // the caller's experimentMutate adjusts/removes the candidate.
     }
     if (typeof options.experimentMutate === "function") options.experimentMutate(experiment, sha);
     experimentPath = join(dirname(out), `${basename(out)}-experiment.json`);
