@@ -55,6 +55,7 @@ git clone https://github.com/janmrow/mutend.git
 cd mutend
 npm ci
 npm run build
+mkdir -p /tmp/mutend-dist
 npm pack --pack-destination /tmp/mutend-dist
 
 mkdir -p /tmp/mutend-tools
