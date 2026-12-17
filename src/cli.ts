@@ -113,8 +113,11 @@ function parseCommandArgs(argv: string[], command: CommandName): { args?: Parsed
       if (token === "--json") json = true;
       else if (token === "--confirm") confirm = true;
       else {
-        const value = token.startsWith("--repo=") ? token.slice("--repo=".length) : argv[++i];
-        if (!value) return { error: { message: "--repo requires a directory value.", nextAction: "Use --repo DIR." } };
+        const inline = token.startsWith("--repo=") ? token.slice("--repo=".length) : null;
+        const value = inline ?? argv[++i];
+        // A following flag is never a directory value: `--repo --json` is a
+        // missing-value error, not a repository literally named "--json".
+        if (!value || value.startsWith("-")) return { error: { message: "--repo requires a directory value.", nextAction: "Use --repo DIR." } };
         repoDir = value;
       }
       continue;

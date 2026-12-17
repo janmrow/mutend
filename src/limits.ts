@@ -30,4 +30,5 @@ export const LIMITATIONS_RUN = [
   "Bounded assertion excerpts may contain sensitive project data; review reports before sharing.",
   "A conclusive result describes only the selected test and the single declared mutation.",
   "Semantic review by a human remains required before adopting a candidate test change.",
+  "A line on which several distinct expect assertions execute cannot be attributed to one assertion in v1 and is reported inconclusive.",
 ];

@@ -1,5 +1,6 @@
 import type { ClassificationKind } from "../playwright/evidence.js";
 import type { Activation, Observation } from "../protocol/types.js";
+import { sanitizeText } from "../text.js";
 
 export interface CellDecisionInput {
   cell: "A" | "B" | "C" | "D";
@@ -7,6 +8,22 @@ export interface CellDecisionInput {
   reasonCode: string | null;
   assertionLine: number | null;
   fingerprint: string | null;
+  /** Bounded display excerpts, used only to explain confirmation disagreement. */
+  expected?: string | null;
+  received?: string | null;
+}
+
+function outcomeLabel(cell: CellDecisionInput): string {
+  if (cell.kind === "valid_pass") return "passed";
+  if (cell.kind === "target_failure") return "failed_at_target";
+  return cell.reasonCode ? `inconclusive (${cell.reasonCode})` : "inconclusive";
+}
+
+function valueDetail(cell: CellDecisionInput): string {
+  const parts: string[] = [];
+  if (cell.expected) parts.push(`expected ${sanitizeText(cell.expected, 80)}`);
+  if (cell.received) parts.push(`received ${sanitizeText(cell.received, 80)}`);
+  return parts.join(", ");
 }
 
 export interface Comparison {
@@ -118,9 +135,6 @@ export interface RunSignature {
 
 /** Confirm-run consistency: logical outcomes, failure locations and fingerprints must agree. */
 export function runsConsistent(first: RunSignature, second: RunSignature): { consistent: boolean; detail: string | null } {
-  if (first.observation !== second.observation) {
-    return { consistent: false, detail: `Observations differ (${first.observation} vs ${second.observation}).` };
-  }
   if (first.cells.length !== second.cells.length) {
     return { consistent: false, detail: "Executed cell sequences have different lengths." };
   }
@@ -129,16 +143,24 @@ export function runsConsistent(first: RunSignature, second: RunSignature): { con
     const b = second.cells[i];
     if (!a || !b) continue;
     if (a.cell !== b.cell || a.kind !== b.kind) {
-      return { consistent: false, detail: `Cell ${a.cell} outcome differs (${a.kind} vs ${b.kind}).` };
+      return { consistent: false, detail: `Cell ${a.cell} outcome differs: first run ${outcomeLabel(a)}, confirmation ${outcomeLabel(b)}.` };
     }
     if (a.kind === "target_failure") {
       if (a.assertionLine !== b.assertionLine) {
-        return { consistent: false, detail: `Cell ${a.cell} failure location differs.` };
+        return { consistent: false, detail: `Cell ${a.cell} failure location differs (first run line ${a.assertionLine}, confirmation line ${b.assertionLine}).` };
       }
       if (a.fingerprint !== null && b.fingerprint !== null && a.fingerprint !== b.fingerprint) {
-        return { consistent: false, detail: `Cell ${a.cell} assertion fingerprint differs.` };
+        const firstValues = valueDetail(a);
+        const secondValues = valueDetail(b);
+        const values = firstValues || secondValues
+          ? ` First run: ${firstValues || "no excerpt"}; confirmation: ${secondValues || "no excerpt"}.`
+          : "";
+        return { consistent: false, detail: `Cell ${a.cell} assertion fingerprint differs.${values}` };
       }
     }
+  }
+  if (first.observation !== second.observation) {
+    return { consistent: false, detail: `Observations differ (${first.observation} vs ${second.observation}).` };
   }
   return { consistent: true, detail: null };
 }

@@ -2,8 +2,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compareCells, runsConsistent, type CellDecisionInput } from "../src/experiment/compare.js";
 
-function cell(letter: CellDecisionInput["cell"], kind: CellDecisionInput["kind"], reasonCode: string | null = null, fingerprint: string | null = null): CellDecisionInput {
-  return { cell: letter, kind, reasonCode, assertionLine: 7, fingerprint };
+function cell(
+  letter: CellDecisionInput["cell"],
+  kind: CellDecisionInput["kind"],
+  reasonCode: string | null = null,
+  fingerprint: string | null = null,
+  expected: string | null = null,
+  received: string | null = null,
+): CellDecisionInput {
+  return { cell: letter, kind, reasonCode, assertionLine: 7, fingerprint, expected, received };
 }
 
 test("A must validly pass, otherwise inconclusive", () => {
@@ -84,4 +91,28 @@ test("confirmation consistency compares outcomes, locations and fingerprints", (
     cells: [cell("A", "valid_pass"), cell("B", "valid_pass"), cell("C", "valid_pass"), { ...cell("D", "target_failure", null, "fp-1"), assertionLine: 9 }],
   };
   assert.equal(runsConsistent(first, differentLine).consistent, false);
+});
+
+test("confirmation disagreement explains the differing cell and values concisely", () => {
+  const first = {
+    observation: "improvement_observed" as const,
+    cells: [cell("A", "valid_pass"), cell("B", "valid_pass"), cell("C", "valid_pass"), cell("D", "target_failure", null, "fp-1", '"/checkout"', '"/cart"')],
+  };
+  const passedInstead = {
+    observation: "no_improvement_observed" as const,
+    cells: [cell("A", "valid_pass"), cell("B", "valid_pass"), cell("C", "valid_pass"), cell("D", "valid_pass")],
+  };
+  const outcomeDetail = runsConsistent(first, passedInstead);
+  assert.equal(outcomeDetail.consistent, false);
+  assert.match(outcomeDetail.detail ?? "", /Cell D outcome differs: first run failed_at_target, confirmation passed\./);
+
+  const differentValues = {
+    observation: "improvement_observed" as const,
+    cells: [cell("A", "valid_pass"), cell("B", "valid_pass"), cell("C", "valid_pass"), cell("D", "target_failure", null, "fp-2", '"/checkout"', '"/login"')],
+  };
+  const fingerprintDetail = runsConsistent(first, differentValues);
+  assert.equal(fingerprintDetail.consistent, false);
+  assert.match(fingerprintDetail.detail ?? "", /Cell D assertion fingerprint differs\./);
+  assert.match(fingerprintDetail.detail ?? "", /First run: expected "\/checkout", received "\/cart"/);
+  assert.match(fingerprintDetail.detail ?? "", /confirmation: expected "\/checkout", received "\/login"/);
 });

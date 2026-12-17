@@ -13,11 +13,22 @@ export function sanitizeText(text: string, maxLength: number): string {
   return cleaned.length > maxLength ? `${cleaned.slice(0, Math.max(0, maxLength - 1))}…` : cleaned;
 }
 
-/** Normalize an assertion message for cross-run comparison. */
+/**
+ * Normalize an assertion message for cross-run comparison.
+ *
+ * Preserves meaningful application values (routes, URLs, business data and
+ * internal whitespace). Only identifiable execution-specific noise is
+ * removed: ANSI/control characters, source locations (file:line:column),
+ * and absolute paths inside MutEnd's own temporary workspace
+ * (`mutend-*` directories, whose random names differ between cells).
+ * No length truncation here: callers digest the complete normalized text,
+ * so differences past a display-excerpt limit still change the fingerprint.
+ * Inputs are reporter-bounded before they reach this function.
+ */
 export function normalizeForFingerprint(text: string): string {
-  return sanitizeText(text, 4000)
+  return sanitizeText(text, 10_000_000)
+    .replace(/\r\n?/g, "\n")
     .replace(/\S+\.(?:ts|tsx|js|jsx|mjs|cjs|mts|cts):\d+:\d+/g, "<location>")
-    .replace(/\/[^\s"']+/g, "<path>")
-    .replace(/\s+/g, " ")
+    .replace(/[^\s"'()<>]*\/mutend-[A-Za-z0-9_-]+[^\s"'()<>]*/g, "<path>")
     .trim();
 }

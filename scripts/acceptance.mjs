@@ -131,6 +131,75 @@ scenario("already-strong test detects the mutation (two-cell)", () => {
   assertReport(result, { exit: 0, observation: "detected_at_target", cells: ["A:passed", "B:failed_at_target"] });
 });
 
+scenario("caught expect followed by a different same-line error is inconclusive", () => {
+  const made = deliveryVariant("catch-rethrow", {
+    mutate: (dir) => {
+      const file = join(dir, "e2e/slots.spec.ts");
+      const text = readFileSync(file, "utf8").replace(
+        'expect(allPrices).toContain("8 EUR");',
+        'try { expect(firstSlotPrice).toBe("8 EUR"); } catch { throw new Error("unrelated transport error"); }',
+      );
+      assert(text.includes("unrelated transport error"), "catch-rethrow mutation did not apply");
+      writeFileSync(file, text, "utf8");
+    },
+    experimentMutate: (exp) => { delete exp.candidate; },
+  });
+  const result = runMutend(["run", made.experimentPath, "--repo", made.consumerDir, "--json"]);
+  const report = assertReport(result, {
+    exit: 2,
+    observation: "inconclusive",
+    reason: "ambiguous_failure",
+    cells: ["A:passed", "B:inconclusive"],
+  });
+  assert(report.cells[1].diagnostic?.includes("does not correspond"), `missing attribution diagnostic: ${report.cells[1].diagnostic}`);
+});
+
+scenario("multiple same-line expects are ambiguous and inconclusive", () => {
+  const made = deliveryVariant("same-line-multi", {
+    mutate: (dir) => {
+      const file = join(dir, "e2e/slots.spec.ts");
+      const text = readFileSync(file, "utf8").replace(
+        'expect(allPrices).toContain("8 EUR");',
+        'expect(true).toBe(true); if (firstSlotPrice !== "8 EUR") expect(firstSlotPrice).toBe("8 EUR");',
+      );
+      assert(text.includes("firstSlotPrice !=="), "same-line mutation did not apply");
+      writeFileSync(file, text, "utf8");
+    },
+    experimentMutate: (exp) => { delete exp.candidate; },
+  });
+  const result = runMutend(["run", made.experimentPath, "--repo", made.consumerDir, "--json"]);
+  const report = assertReport(result, {
+    exit: 2,
+    observation: "inconclusive",
+    reason: "ambiguous_failure",
+    cells: ["A:passed", "B:inconclusive"],
+  });
+  assert(report.cells[1].diagnostic?.includes("Multiple distinct expect"), `missing ambiguity diagnostic: ${report.cells[1].diagnostic}`);
+});
+
+scenario("npm binaries resolve inside their own experiment cell", () => {
+  const made = deliveryVariant("bin-in-cell", {
+    mutate: (dir) => {
+      writeFileSync(join(dir, "e2e/slots.spec.ts"), [
+        'import { test, expect } from "@playwright/test";',
+        'import { realpathSync } from "node:fs";',
+        'import { join, sep } from "node:path";',
+        "",
+        'test("shows the price of the 09:00 slot", async () => {',
+        '  const bin = join(process.cwd(), "node_modules", ".bin", "playwright");',
+        "  const resolved = realpathSync(bin);",
+        "  const cell = realpathSync(process.cwd());",
+        "  expect(resolved.startsWith(cell + sep)).toBe(true);",
+        "});",
+        "",
+      ].join("\n"), "utf8");
+    },
+    experimentMutate: (exp) => { delete exp.candidate; },
+  });
+  const result = runMutend(["run", made.experimentPath, "--repo", made.consumerDir, "--json"]);
+  assertReport(result, { exit: 0, observation: "no_detection_observed", cells: ["A:passed", "B:passed"] });
+});
+
 scenario("skipped selected test is inconclusive (not a pass)", () => {
   const made = deliveryVariant("skipped", {
     mutate: (dir) => {

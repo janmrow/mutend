@@ -45,6 +45,8 @@ export async function runCellPlaywright(options: {
   file: string;
   title: string;
   assertionLine: number;
+  /** Locked @playwright/test version; the effective reporter version must match. */
+  expectedPlaywrightVersion?: string;
   resultPath: string;
   abortSignal: AbortSignal;
 }): Promise<CellRunOutcome> {
@@ -143,20 +145,39 @@ export async function runCellPlaywright(options: {
     if (proc.spawnError) {
       return { classification: inconclusive("infrastructure_failure", proc.spawnError), evidence: null, processExitCode: proc.exitCode, diagnostic, durationMs };
     }
+    if (proc.signal) {
+      return { classification: inconclusive("evidence_inconsistent", `The Playwright process terminated by signal ${proc.signal} without usable evidence.`), evidence: null, processExitCode: proc.exitCode, diagnostic, durationMs };
+    }
     return { classification: inconclusive("evidence_missing", "The Playwright run ended without reporter evidence."), evidence: null, processExitCode: proc.exitCode, diagnostic, durationMs };
   }
 
-  const classification = classifyCell(
-    evidence,
-    { project: options.project, file: options.file, title: options.title, assertionLine: options.assertionLine },
-    proc.exitCode,
-  );
-  // A MutEnd-level timeout/abort wins over any partial evidence.
-  if (proc.timedOut && classification.kind !== "inconclusive") {
-    return { classification: inconclusive("execution_timeout", "The Playwright process exceeded the MutEnd time bound."), evidence, processExitCode: proc.exitCode, diagnostic, durationMs };
-  }
+  // Explicit process-result contract, applied before classification so
+  // partial evidence can never override abnormal termination: timeout and
+  // abort win first, then spawn errors and signal termination. A normal
+  // completion is classified against the exact Playwright exit codes
+  // (0 = passed, 1 = failed) inside classifyCell.
   if (proc.aborted) {
     return { classification: inconclusive("runner_interrupted", "Execution was interrupted."), evidence, processExitCode: proc.exitCode, diagnostic, durationMs };
   }
+  if (proc.timedOut) {
+    return { classification: inconclusive("execution_timeout", "The Playwright process exceeded the MutEnd time bound."), evidence, processExitCode: proc.exitCode, diagnostic, durationMs };
+  }
+  if (proc.spawnError) {
+    return { classification: inconclusive("infrastructure_failure", proc.spawnError), evidence, processExitCode: proc.exitCode, diagnostic, durationMs };
+  }
+  if (proc.signal) {
+    return { classification: inconclusive("evidence_inconsistent", `The Playwright process terminated by signal ${proc.signal}.`), evidence, processExitCode: proc.exitCode, diagnostic, durationMs };
+  }
+  const classification = classifyCell(
+    evidence,
+    {
+      project: options.project,
+      file: options.file,
+      title: options.title,
+      assertionLine: options.assertionLine,
+      playwrightVersion: options.expectedPlaywrightVersion ?? null,
+    },
+    proc.exitCode,
+  );
   return { classification, evidence, processExitCode: proc.exitCode, diagnostic, durationMs };
 }

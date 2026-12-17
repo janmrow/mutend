@@ -190,6 +190,8 @@ Details and bounds (timeouts, sizes): [`docs/execution.md`](docs/execution.md). 
 - **`stale_base`** — the experiment's `base` no longer matches `HEAD`. Update it with `git rev-parse HEAD` (MutEnd never rebases a plan silently) or check out the pinned commit.
 - **Browser not found / `evidence_missing`** — install the browser for your locked Playwright version (`npx playwright install chromium`); MutEnd reuses `~/.cache/ms-playwright` when `PLAYWRIGHT_BROWSERS_PATH` is unset.
 - **`playwright_not_locked` / `unsupported_project`** — commit `package-lock.json` containing `@playwright/test`, and exactly one root `playwright.config.*`.
+- **`conflicting_lockfile`** — the project also tracks `npm-shrinkwrap.json`, which npm would prefer over `package-lock.json`. Remove it; the lockfile is the single supported source of pinned versions.
+- **`playwright_version_mismatch`** — the installed or effective Playwright runner version differs from the locked one. Reinstall from the committed lockfile and rerun; MutEnd never reports a conclusive result on contradictory version evidence.
 - **`server_reuse` / `server_conflict`** — remove `reuseExistingServer: true` from your config (MutEnd sets `CI=1`) and stop anything already listening on the application's port.
 - **`unsupported_dependency` / `unsupported_workspace`** — the MVP supports single-package projects with ordinary registry dependencies; see `docs/execution.md`.
 - **Inconclusive with a reason code** — read `message` and `nextAction` in the report; they name the failing stage (baseline, build, selection, timeout…) instead of blaming your test.

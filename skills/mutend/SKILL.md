@@ -15,7 +15,7 @@ MutEnd answers one narrow question: *would this selected Playwright test detect 
 4. **Establish an oracle independent of implementation details** (spec, README, contract, manual calculation). Never derive "expected" from the code under test.
 5. **Design one realistic production defect**: a plausible mistake a developer could actually make. Keep it to a single literal replacement in one production file.
 6. **Choose distinguishing data.** Ask: which input makes correct and faulty behavior differ observably? Weak data that masks the defect is the most common reason a mutant survives.
-7. **Identify the existing assertion** that should fire. Note its exact 1-based line (`assertionLine`) at the pinned revision.
+7. **Identify the existing assertion** that should fire. Note its exact 1-based line (`assertionLine`) at the pinned revision. Keep the target `expect` as the only distinct expect on that line — several expects sharing one line cannot be attributed unambiguously in v1 and are reported inconclusive.
 8. **Construct the experiment** (protocol below) and pin `base` to the full current HEAD: `git rev-parse HEAD`.
 9. **Preflight first**: `mutend check experiment.json --repo .` Fix every preflight error before running.
 10. **Run the smallest useful comparison**: `mutend run experiment.json --repo .` (add `--confirm` when the result will support a decision).

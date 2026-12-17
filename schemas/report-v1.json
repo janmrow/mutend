@@ -66,17 +66,18 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["cell", "production", "testKind", "outcome", "reasonCode", "assertionLine", "expected", "received", "fingerprint", "durationMs"],
+        "required": ["cell", "production", "testKind", "outcome", "reasonCode", "assertionLine", "expected", "received", "fingerprint", "diagnostic", "durationMs"],
         "properties": {
           "cell": { "type": "string", "enum": ["A", "B", "C", "D"] },
           "production": { "type": "string", "enum": ["original", "mutated"] },
           "testKind": { "type": "string", "enum": ["original", "candidate"] },
-          "outcome": { "type": "string", "enum": ["passed", "failed_at_target", "failed_other", "inconclusive", "not_run"] },
+          "outcome": { "type": "string", "enum": ["passed", "failed_at_target", "inconclusive", "not_run"] },
           "reasonCode": { "type": ["null", "string"], "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 },
           "assertionLine": { "type": ["null", "integer"], "minimum": 1, "maximum": 1000000 },
           "expected": { "type": ["null", "string"], "maxLength": 512 },
           "received": { "type": ["null", "string"], "maxLength": 512 },
           "fingerprint": { "$ref": "#/$defs/sha256OrNull" },
+          "diagnostic": { "type": ["null", "string"], "maxLength": 512 },
           "durationMs": { "type": ["null", "integer"], "minimum": 0 }
         }
       }

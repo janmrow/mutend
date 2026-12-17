@@ -42,6 +42,30 @@ function atTarget(step: EvidenceStep, target: CellTarget): boolean {
   return step.file === target.file && step.line === target.assertionLine;
 }
 
+/** Distinct source columns among expect steps at the target line (nulls ignored for older evidence). */
+function distinctTargetColumns(steps: EvidenceStep[], target: CellTarget): number[] {
+  const columns = new Set<number>();
+  for (const step of steps) {
+    if (step.category !== "expect" || !atTarget(step, target)) continue;
+    if (typeof step.column === "number") columns.add(step.column);
+  }
+  return [...columns];
+}
+
+/**
+ * Do the failed expect step and the recorded test error describe the same
+ * failure? Real Playwright evidence carries the identical message (and
+ * identical location, including column) in both places for a genuine
+ * expect failure. A caught expect followed by a different throw on the
+ * same line matches neither.
+ */
+function messagesCorrespond(step: EvidenceStep, errorMessage: string, errorTruncated: boolean, errorDigest: string | null): boolean {
+  if ((step.errorMessageTruncated || errorTruncated) && step.errorMessageDigest && errorDigest) {
+    return step.errorMessageDigest === errorDigest;
+  }
+  return stripAnsi(step.errorMessage ?? "").trim() === stripAnsi(errorMessage).trim();
+}
+
 /**
  * Classify one executed cell from structured reporter evidence plus the runner
  * process exit code. Pure: no I/O. Conservative by design — anything ambiguous
@@ -71,6 +95,12 @@ export function classifyCell(evidence: ReporterEvidence, target: CellTarget, pro
       return inconclusive("unsupported_server", `The webServer URL "${server.url}" is not a loopback address.`);
     }
   }
+  if (target.playwrightVersion && evidence.config.playwrightVersion !== target.playwrightVersion) {
+    return inconclusive(
+      "playwright_version_mismatch",
+      `The effective Playwright reporter version "${evidence.config.playwrightVersion ?? "unknown"}" does not match the locked version "${target.playwrightVersion}".`,
+    );
+  }
   const selected = evidence.tests.filter((test) => test.project === target.project && test.file === target.file);
   if (evidence.tests.length !== selected.length) {
     return inconclusive("wrong_selection", "The runner discovered tests outside the selected project or file.");
@@ -97,6 +127,16 @@ export function classifyCell(evidence: ReporterEvidence, target: CellTarget, pro
   if (!result) return inconclusive("evidence_inconsistent");
   if (result.retry !== 0) {
     return inconclusive("disallowed_retry", `Attempt retry index is ${result.retry}.`);
+  }
+  // Material reporter truncation: omitted steps/errors could contain a
+  // competing failure or the target assertion itself, so no outcome from
+  // this evidence can be trusted. (Bounded message text is handled
+  // separately via digests; presentation excerpts never feed attribution.)
+  if (result.stepsTruncated || result.errorsTruncated || evidence.globalErrorsTruncated) {
+    return inconclusive(
+      "evidence_incomplete",
+      "Reporter evidence was truncated (step or error bound reached); omitted evidence could change attribution or classification.",
+    );
   }
   // Selection/identity problems above are more specific than a global error
   // (e.g. Playwright reports "no tests found" as a global error). Once the
@@ -137,6 +177,9 @@ export function classifyCell(evidence: ReporterEvidence, target: CellTarget, pro
     if (failedExpects.length > 0) {
       return inconclusive("evidence_inconsistent", "Test passed but a failed expect step was recorded.");
     }
+    if (distinctTargetColumns(result.steps, target).length > 1) {
+      return inconclusive("ambiguous_failure", "Multiple distinct expect assertions executed on the target line; the line alone does not identify which assertion is the target in v1.");
+    }
     const successfulTargetSteps = targetSteps.filter((step) => step.errorMessage === null);
     if (successfulTargetSteps.length === 0) {
       return inconclusive("missing_target_assertion", `No successful expect executed at ${target.file}:${target.assertionLine}.`);
@@ -145,8 +188,14 @@ export function classifyCell(evidence: ReporterEvidence, target: CellTarget, pro
   }
 
   // result.status === "failed"
-  if (processExitCode === 0 || evidence.runnerStatus !== "failed") {
-    return inconclusive("evidence_inconsistent", "Test failed but the runner reported success.");
+  // Supported process contract: Playwright exits 1 for a failed run and 0
+  // for a passed run (130 when interrupted). Null (signal/spawn failure),
+  // 0, and any other code never demonstrate detection.
+  if (processExitCode !== 1 || evidence.runnerStatus !== "failed") {
+    return inconclusive(
+      "evidence_inconsistent",
+      `Test failed but the runner did not complete with the expected Playwright failure exit code 1 (exit ${processExitCode ?? "null"}, runner status "${evidence.runnerStatus}").`,
+    );
   }
   if (result.errors.length === 0) {
     return inconclusive("evidence_inconsistent", "Test failed without a recorded test error.");
@@ -167,12 +216,30 @@ export function classifyCell(evidence: ReporterEvidence, target: CellTarget, pro
   if (!error || error.file !== target.file || error.line !== target.assertionLine) {
     return inconclusive("ambiguous_failure", "The recorded test error is not located at the target assertion.");
   }
-  const message = targetFailures[0]?.errorMessage ?? error.message;
+  if (distinctTargetColumns(result.steps, target).length > 1) {
+    return inconclusive("ambiguous_failure", "Multiple distinct expect assertions executed on the target line; the line alone does not identify which assertion failed in v1.");
+  }
+  const failedStep = targetFailures[0];
+  if (!failedStep) return inconclusive("unrelated_failure");
+  if (typeof failedStep.column === "number" && typeof error.column === "number" && failedStep.column !== error.column) {
+    return inconclusive(
+      "ambiguous_failure",
+      `The recorded test error at ${target.file}:${target.assertionLine}:${error.column} does not correspond to the failed expect at ${target.file}:${target.assertionLine}:${failedStep.column}.`,
+    );
+  }
+  if (!messagesCorrespond(failedStep, error.message, error.truncated === true, error.messageDigest ?? null)) {
+    return inconclusive("ambiguous_failure", "The recorded test error does not correspond to the failed expect at the target assertion (a caught assertion followed by a different error cannot be attributed).");
+  }
+  if (failedStep.errorMessageTruncated && !failedStep.errorMessageDigest) {
+    return inconclusive("evidence_incomplete", "The failed expect message was truncated without a completeness digest; confirmation evidence is insufficient.");
+  }
+  const message = failedStep.errorMessage ?? error.message;
   const { expected, received } = parseExpectedReceived(message);
   const fingerprintSource = [
     target.title,
     String(target.assertionLine),
     normalizeForFingerprint(message),
+    failedStep.errorMessageDigest ?? "",
   ].join("\n");
   const fingerprint = createHash("sha256").update(fingerprintSource).digest("hex");
   return {

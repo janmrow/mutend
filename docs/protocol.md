@@ -85,11 +85,28 @@ Every `check`/`run` invocation produces one versioned report object. With
 - `experimentDigest`: SHA-256 of the exact experiment bytes read.
 - `base` / `resolvedBase`: declared and actual HEAD commit IDs.
 - `lockfileDigest`, `playwrightVersion`, `mutendVersion`, `nodeVersion`.
+  `playwrightVersion` is the version locked in `package-lock.json` (the single
+  supported npm lockfile; a tracked `npm-shrinkwrap.json` is rejected with
+  `conflicting_lockfile` because npm would let it override the lockfile).
+  It is verified against the version `npm ci` actually installs and against
+  the effective reporter version; a mismatch is inconclusive
+  (`playwright_version_mismatch`), never a conclusive result.
 - `preview`: mutation/candidate literals with before/after SHA-256 hashes.
 - `plannedSequence`, `maxTestExecutions`.
 - `cells`: per-cell outcomes (`passed`, `failed_at_target`, `inconclusive`,
-  `not_run`) with reason codes and bounded expected/received excerpts plus a
-  normalized assertion `fingerprint` used for confirmation comparison.
+  `not_run`) with reason codes, a bounded sanitized `diagnostic` explanation
+  (the stable `reasonCode` remains the primary machine contract), and bounded
+  expected/received display excerpts. The confirmation `fingerprint` is
+  digested from the complete normalized assertion evidence *before* those
+  display excerpts are truncated, so differences past an excerpt limit still
+  count as different failures. Normalization preserves meaningful values
+  (routes, URLs, endpoint paths, business data and internal whitespace) and
+  removes only identifiable execution noise: ANSI codes, source
+  `file:line:column` locations, and paths inside MutEnd's own `mutend-*`
+  temporary workspace. Materially truncated reporter evidence (omitted steps
+  or errors) is inconclusive (`evidence_incomplete`); truncated message text
+  carries a completeness digest so confirmation can still distinguish
+  messages that differ past the reporter's bound.
 - `observation`: `detected_at_target` | `no_detection_observed` |
   `improvement_observed` | `no_improvement_observed` | `inconclusive`.
 - `activation`: per-pair evidence — `differential_observed` when a target

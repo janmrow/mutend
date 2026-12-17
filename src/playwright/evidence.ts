@@ -9,6 +9,11 @@ export interface EvidenceError {
   message: string;
   file: string | null;
   line: number | null;
+  column: number | null;
+  /** True when `message` was truncated to the reporter's bound. */
+  truncated: boolean;
+  /** SHA-256 of the complete cleaned message, present when truncated. */
+  messageDigest: string | null;
 }
 
 export interface EvidenceStep {
@@ -16,7 +21,12 @@ export interface EvidenceStep {
   title: string;
   file: string | null;
   line: number | null;
+  column: number | null;
   errorMessage: string | null;
+  /** True when `errorMessage` was truncated to the reporter's bound. */
+  errorMessageTruncated: boolean;
+  /** SHA-256 of the complete cleaned error message, present when truncated. */
+  errorMessageDigest: string | null;
 }
 
 export interface EvidenceResult {
@@ -25,6 +35,10 @@ export interface EvidenceResult {
   durationMs: number;
   errors: EvidenceError[];
   steps: EvidenceStep[];
+  /** True when recorded steps hit the reporter's bound and later steps were omitted. */
+  stepsTruncated: boolean;
+  /** True when recorded errors hit the reporter's bound and later errors were omitted. */
+  errorsTruncated: boolean;
 }
 
 export interface EvidenceTest {
@@ -51,6 +65,8 @@ export interface ReporterEvidence {
   attemptId: string;
   runnerStatus: string;
   globalErrors: EvidenceError[];
+  /** True when global errors hit the reporter's bound and later ones were omitted. */
+  globalErrorsTruncated: boolean;
   config: {
     playwrightVersion: string | null;
     workers: string | null;
@@ -75,6 +91,8 @@ export interface CellTarget {
   file: string;
   title: string;
   assertionLine: number;
+  /** Locked @playwright/test version the effective reporter must match, when known. */
+  playwrightVersion?: string | null;
 }
 
 export type ClassificationKind = "valid_pass" | "target_failure" | "inconclusive";

@@ -60,7 +60,7 @@ function stringRecord(value: unknown): Record<string, string> {
 }
 
 const UNSUPPORTED_DEP_PREFIXES = [
-  "file:", "link:", "portal:", "git+", "git@", "github:", "gitlab:", "bitbucket:", "git://", "ssh://", "git+ssh:",
+  "file:", "link:", "portal:", "git+", "git@", "github:", "gitlab:", "bitbucket:", "git://", "ssh://", "git+ssh:", "workspace:", "catalog:",
 ];
 
 function assertOrdinaryDependencies(deps: Record<string, string>, extra: unknown, packageName: string): void {
@@ -132,6 +132,14 @@ export async function preflight(repoDir: string, experiment: ExperimentV1, abort
   }
   if (byPath.has(".gitmodules")) {
     fail("preflight", "unsupported_submodules", "The consumer tracks .gitmodules (submodules).", "Submodules are not supported in the MVP.");
+  }
+  if (byPath.has("npm-shrinkwrap.json")) {
+    fail(
+      "preflight",
+      "conflicting_lockfile",
+      "The consumer tracks npm-shrinkwrap.json alongside package-lock.json; npm gives the shrinkwrap precedence, so the versions `npm ci` installs could differ from the package-lock.json versions MutEnd reports.",
+      "Remove the tracked npm-shrinkwrap.json; package-lock.json is the single supported npm lockfile.",
+    );
   }
 
   const packageEntry = byPath.get("package.json");

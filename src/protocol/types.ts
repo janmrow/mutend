@@ -39,7 +39,7 @@ export type Observation =
   | "improvement_observed"
   | "no_improvement_observed"
   | "inconclusive";
-export type CellOutcome = "passed" | "failed_at_target" | "failed_other" | "inconclusive" | "not_run";
+export type CellOutcome = "passed" | "failed_at_target" | "inconclusive" | "not_run";
 export type Activation = "unverified" | "differential_observed";
 
 export interface EditPreview {
@@ -60,6 +60,8 @@ export interface ReportCell {
   expected: string | null;
   received: string | null;
   fingerprint: string | null;
+  /** Bounded, sanitized per-cell explanation (stable reasonCode remains the machine contract). */
+  diagnostic: string | null;
   durationMs: number | null;
 }
 

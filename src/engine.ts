@@ -1,4 +1,4 @@
-import { cp, chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, chmod, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
@@ -27,6 +27,67 @@ class Interrupted extends Error {
   }
 }
 
+/**
+ * Copy the prepared project into a fresh experiment cell.
+ *
+ * `verbatimSymlinks: true` preserves npm's relative `.bin` symlinks as
+ * written, so `node_modules/.bin/playwright` resolves to the copy inside
+ * this cell. Without it, Node 24 resolves relative links against the
+ * source and copied binaries escape back into the shared preparation
+ * directory, breaking cell isolation.
+ */
+export async function copyPreparedTree(sourceDir: string, cellDir: string): Promise<void> {
+  await cp(sourceDir, cellDir, { recursive: true, dereference: false, verbatimSymlinks: true });
+}
+
+/**
+ * Return a description when an npm-generated binary in `node_modules/.bin`
+ * resolves outside `cellDir`; otherwise null. Ordinary `npm ci` binaries
+ * are relative links inside the cell. A merely broken link whose target
+ * stays inside the cell does not affect isolation (and any test that
+ * needs it fails on its own), so it is not reported; a broken link that
+ * lexically escapes is.
+ */
+export async function findEscapingBinLink(cellDir: string): Promise<string | null> {
+  const binDir = join(cellDir, "node_modules", ".bin");
+  let entries;
+  try {
+    entries = await readdir(binDir, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  let cellReal: string;
+  try {
+    cellReal = await realpath(cellDir);
+  } catch {
+    return "The experiment cell directory could not be resolved.";
+  }
+  const cellAbsolute = resolve(cellDir);
+  for (const entry of entries) {
+    if (!entry.isSymbolicLink()) continue;
+    const linkPath = join(binDir, entry.name);
+    let targetReal: string;
+    try {
+      targetReal = await realpath(linkPath);
+    } catch {
+      // Broken link: fall back to its lexical destination.
+      try {
+        const lexical = resolve(binDir, await readlink(linkPath));
+        if (lexical !== cellAbsolute && !lexical.startsWith(cellAbsolute + sep)) {
+          return `Dependency binary "node_modules/.bin/${entry.name}" resolves outside the experiment cell, so the copy is not isolated.`;
+        }
+      } catch {
+        return `Dependency binary "node_modules/.bin/${entry.name}" could not be inspected in the experiment cell.`;
+      }
+      continue;
+    }
+    if (targetReal !== cellReal && !targetReal.startsWith(cellReal + sep)) {
+      return `Dependency binary "node_modules/.bin/${entry.name}" resolves outside the experiment cell, so the copy is not isolated.`;
+    }
+  }
+  return null;
+}
+
 export interface EngineOptions {
   command: CommandName;
   repoDir: string;
@@ -52,9 +113,20 @@ async function makeWorkspace(repoRoot: string): Promise<string> {
     const resolved = resolve(candidate);
     if (resolved === repoRoot || resolved.startsWith(repoRoot + sep)) continue;
     if (!existsSync(resolved)) continue;
-    const dir = await mkdtemp(join(resolved, "mutend-"));
-    await chmod(dir, 0o700);
-    return dir;
+    try {
+      const dir = await mkdtemp(join(resolved, "mutend-"));
+      try {
+        await chmod(dir, 0o700);
+      } catch (error) {
+        await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+        throw error;
+      }
+      return dir;
+    } catch {
+      // Candidate exists but is not writable/usable; try the next fallback
+      // instead of failing the whole run on the first candidate.
+      continue;
+    }
   }
   return fail("preparation", "workspace_unavailable", "No writable temporary directory outside the consumer repository is available.");
 }
@@ -68,24 +140,31 @@ function cellLine(cell: "A" | "B" | "C" | "D", experiment: ExperimentV1): { prod
   }
 }
 
-export async function runEngine(options: EngineOptions): Promise<{ report: ReportV1; exitCode: number }> {
+async function runEngineInternal(options: EngineOptions): Promise<{ report: ReportV1; exitCode: number }> {
   const started = Date.now();
   const report = emptyReport(options.command);
   let workspace: string | null = null;
   let cleanupFailed = false;
+
+  // Cleanup failure invalidates an otherwise successful observation: a
+  // leftover cell could contaminate later work, so its result must never
+  // be presented as a trustworthy conclusive outcome.
+  const invalidateOnCleanupFailure = (): void => {
+    if (!cleanupFailed || report.status !== "ok") return;
+    report.status = "error";
+    report.exitCode = 1;
+    report.reasonCode = "cleanup_failed";
+    if (report.observation !== null) report.observation = "inconclusive";
+    report.message = "Temporary execution directories could not be removed completely.";
+    report.nextAction = "Remove the leftover mutend-* temporary directory manually, then rerun.";
+  };
 
   const finalize = (): { report: ReportV1; exitCode: number } => {
     report.durations.totalMs = Date.now() - started;
     if (workspace !== null) {
       report.cleanup = cleanupFailed ? "failed" : "ok";
     }
-    if (cleanupFailed && report.status === "ok") {
-      report.status = "error";
-      report.exitCode = 1;
-      report.reasonCode = "cleanup_failed";
-      report.message = "Temporary execution directories could not be removed completely.";
-      report.nextAction = "Remove the leftover mutend-* temporary directory manually, then rerun.";
-    }
+    invalidateOnCleanupFailure();
     return { report, exitCode: report.exitCode };
   };
 
@@ -159,6 +238,25 @@ export async function runEngine(options: EngineOptions): Promise<{ report: Repor
       );
     }
     await verifyIntegrity(preparedDir, preparedState, "After dependency preparation");
+    // Provenance: what npm ci actually installed must be the locked runner.
+    // (package-lock.json is the single supported lockfile; a tracked
+    // npm-shrinkwrap.json is rejected at preflight because npm would let
+    // it override the lockfile.)
+    let installedPlaywrightVersion: string | null = null;
+    try {
+      const manifest = JSON.parse(await readFile(join(preparedDir, "node_modules", "@playwright", "test", "package.json"), "utf8")) as { version?: unknown };
+      installedPlaywrightVersion = typeof manifest.version === "string" ? manifest.version : null;
+    } catch {
+      installedPlaywrightVersion = null;
+    }
+    if (installedPlaywrightVersion !== pf.playwrightVersion) {
+      fail(
+        "preparation",
+        "playwright_version_mismatch",
+        `Installed @playwright/test version "${installedPlaywrightVersion ?? "missing"}" does not match the locked version "${pf.playwrightVersion}".`,
+        "Check the committed package-lock.json and rerun; MutEnd never reports a conclusive result with contradictory runner-version evidence.",
+      );
+    }
     report.durations.preparationMs = Date.now() - preparationStarted;
     report.limitations = [...LIMITATIONS_RUN];
 
@@ -172,20 +270,27 @@ export async function runEngine(options: EngineOptions): Promise<{ report: Repor
       const cellHome = join(workspace as string, `${name}-home`);
       const cellTmp = join(workspace as string, `${name}-tmp`);
       const startedCell = Date.now();
-      await cp(preparedDir, cellDir, { recursive: true, dereference: false });
+      await copyPreparedTree(preparedDir, cellDir);
 
       const expected = new Map<string, TrackedFileState>(preparedState);
-      const drift = async (reasonCode: string, _message: string): Promise<{ decision: CellDecisionInput; reportCell: ReportCell }> => {
+      const drift = async (reasonCode: string, message: string): Promise<{ decision: CellDecisionInput; reportCell: ReportCell }> => {
         await rm(cellDir, { recursive: true, force: true }).catch(() => { cleanupFailed = true; });
+        const diagnostic = sanitizeText(message, 512);
         return {
           decision: { cell, kind: "inconclusive", reasonCode, assertionLine: shape.assertionLine, fingerprint: null },
           reportCell: {
             cell, production: shape.production, testKind: shape.testKind, outcome: "inconclusive",
             reasonCode, assertionLine: shape.assertionLine, expected: null, received: null, fingerprint: null,
+            diagnostic,
             durationMs: Date.now() - startedCell,
           },
         };
       };
+
+      const escapingBin = await findEscapingBinLink(cellDir);
+      if (escapingBin !== null) {
+        return drift("dependency_isolation_failed", escapingBin);
+      }
 
       // Apply the declared edits and verify the resulting bytes exactly.
       const applyEdit = async (relativePath: string, editedText: string): Promise<boolean> => {
@@ -235,7 +340,9 @@ export async function runEngine(options: EngineOptions): Promise<{ report: Repor
         });
         throwIfAborted(options.abortSignal);
         if (build.spawnError || build.timedOut || build.exitCode !== 0) {
-          return drift(build.timedOut ? "build_timeout" : "build_failed", `Build script "${experiment.build}" failed in cell ${cell}.`);
+          const tail = sanitizeText(`${build.stderr}\n${build.stdout}`.trim().slice(-400), 400);
+          const detail = build.spawnError ?? (build.timedOut ? "timed out" : tail || `exit ${build.exitCode ?? "null"}`);
+          return drift(build.timedOut ? "build_timeout" : "build_failed", `Build script "${experiment.build}" failed in cell ${cell}: ${detail}`);
         }
         try {
           await verifyIntegrity(cellDir, expected, `After build in cell ${cell}`);
@@ -256,6 +363,7 @@ export async function runEngine(options: EngineOptions): Promise<{ report: Repor
         file: experiment.test.file,
         title: experiment.test.title,
         assertionLine: shape.assertionLine,
+        expectedPlaywrightVersion: pf.playwrightVersion,
         resultPath,
         abortSignal: options.abortSignal,
       });
@@ -277,6 +385,9 @@ export async function runEngine(options: EngineOptions): Promise<{ report: Repor
 
       const outcomeName: ReportCell["outcome"] =
         classification.kind === "valid_pass" ? "passed" : classification.kind === "target_failure" ? "failed_at_target" : "inconclusive";
+      const cellDiagnostic =
+        classification.diagnostic ??
+        (classification.kind === "inconclusive" ? outcome.diagnostic : null);
       return {
         decision: {
           cell,
@@ -284,6 +395,8 @@ export async function runEngine(options: EngineOptions): Promise<{ report: Repor
           reasonCode: classification.reasonCode,
           assertionLine: shape.assertionLine,
           fingerprint: classification.fingerprint,
+          expected: classification.expected,
+          received: classification.received,
         },
         reportCell: {
           cell,
@@ -295,6 +408,7 @@ export async function runEngine(options: EngineOptions): Promise<{ report: Repor
           expected: classification.expected,
           received: classification.received,
           fingerprint: classification.fingerprint,
+          diagnostic: cellDiagnostic ? sanitizeText(cellDiagnostic, 512) : null,
           durationMs: Date.now() - startedCell,
         },
       };
@@ -320,7 +434,7 @@ export async function runEngine(options: EngineOptions): Promise<{ report: Repor
           const shape = cellLine(cell, experiment);
           cells.push({
             cell, production: shape.production, testKind: shape.testKind, outcome: "not_run",
-            reasonCode: null, assertionLine: shape.assertionLine, expected: null, received: null, fingerprint: null, durationMs: null,
+            reasonCode: null, assertionLine: shape.assertionLine, expected: null, received: null, fingerprint: null, diagnostic: null, durationMs: null,
           });
         }
       }
@@ -417,14 +531,21 @@ export async function runEngine(options: EngineOptions): Promise<{ report: Repor
       }
       // The returned report object is shared with finalize(); sync the final
       // cleanup outcome into it (cleanup runs after finalize() computed it).
+      // runEngine's wrapper re-reads report.exitCode after this finally
+      // block, so the returned exit code can never disagree with the report.
       report.cleanup = cleanupFailed ? "failed" : "ok";
-      if (cleanupFailed && report.status === "ok") {
-        report.status = "error";
-        report.exitCode = 1;
-        report.reasonCode = "cleanup_failed";
-        report.message = "Temporary execution directories could not be removed completely.";
-        report.nextAction = "Remove the leftover mutend-* temporary directory manually, then rerun.";
-      }
+      invalidateOnCleanupFailure();
     }
   }
+}
+
+/**
+ * Public entry point. The internal run's `finally` block performs workspace
+ * cleanup and may invalidate a successful report after `finalize()` ran;
+ * re-reading `report.exitCode` here (after the internal promise resolves)
+ * guarantees the returned exitCode and report.exitCode always agree.
+ */
+export async function runEngine(options: EngineOptions): Promise<{ report: ReportV1; exitCode: number }> {
+  const { report } = await runEngineInternal(options);
+  return { report, exitCode: report.exitCode };
 }

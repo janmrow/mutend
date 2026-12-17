@@ -6,6 +6,7 @@
  * the fresh private path given by MUTEND_RESULT_PATH, and embeds the
  * MUTEND_ATTEMPT_ID chosen by the engine for this exact execution.
  */
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { relative, sep } from "node:path";
 import type {
@@ -23,11 +24,27 @@ import type { EvidenceError, EvidenceStep, EvidenceTest, ReporterEvidence } from
 const ANSI_PATTERN = /[\u001B\u009B][[\]()#;?]*(?:(?:(?:[a-zA-Z\d]*(?:;[a-zA-Z\d]*)*)?\u0007)|(?:(?:\d{1,4}(?:;\d{0,4})*)?[\dA-PR-TZcf-nq-uy=><~]))/g;
 
 function clean(text: string, maxLength: number): string {
+  return cleanWithMeta(text, maxLength).text;
+}
+
+interface CleanedText {
+  text: string;
+  truncated: boolean;
+  /** SHA-256 of the complete cleaned text; lets confirmation distinguish messages that differ past the bound. */
+  digest: string;
+}
+
+function cleanWithMeta(text: string, maxLength: number): CleanedText {
   const cleaned = text
     .replace(ANSI_PATTERN, "")
     // eslint-disable-next-line no-control-regex -- stripping control characters is the point
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ");
-  return cleaned.length > maxLength ? cleaned.slice(0, maxLength) : cleaned;
+  const truncated = cleaned.length > maxLength;
+  return {
+    text: truncated ? cleaned.slice(0, maxLength) : cleaned,
+    truncated,
+    digest: createHash("sha256").update(cleaned).digest("hex"),
+  };
 }
 
 function toPosixRelative(absolute: string | undefined): string | null {
@@ -37,36 +54,50 @@ function toPosixRelative(absolute: string | undefined): string | null {
 }
 
 function errorToEvidence(error: TestError): EvidenceError {
+  const message = cleanWithMeta(error.message ?? error.value ?? "", 1500);
   return {
-    message: clean(error.message ?? error.value ?? "", 1500),
+    message: message.text,
     file: toPosixRelative(error.location?.file),
     line: error.location?.line ?? null,
+    column: error.location?.column ?? null,
+    truncated: message.truncated,
+    messageDigest: message.truncated ? message.digest : null,
   };
 }
 
-function flattenSteps(steps: TestStep[], out: EvidenceStep[]): void {
+function flattenSteps(steps: TestStep[], out: EvidenceStep[], state: { truncated: boolean }): void {
   for (const step of steps) {
-    if (out.length >= 500) return;
+    if (out.length >= 500) {
+      state.truncated = true;
+      return;
+    }
+    const error = step.error ? cleanWithMeta(step.error.message ?? "", 1500) : null;
     out.push({
       category: step.category,
       title: clean(step.title, 200),
       file: toPosixRelative(step.location?.file),
       line: step.location?.line ?? null,
-      errorMessage: step.error ? clean(step.error.message ?? "", 1500) : null,
+      column: step.location?.column ?? null,
+      errorMessage: error ? error.text : null,
+      errorMessageTruncated: error?.truncated ?? false,
+      errorMessageDigest: error?.truncated ? error.digest : null,
     });
-    flattenSteps(step.steps, out);
+    flattenSteps(step.steps, out, state);
   }
 }
 
 function resultToEvidence(result: TestResult) {
   const steps: EvidenceStep[] = [];
-  flattenSteps(result.steps, steps);
+  const state = { truncated: false };
+  flattenSteps(result.steps, steps, state);
   return {
     status: result.status,
     retry: result.retry,
     durationMs: Math.max(0, Math.round(result.duration)),
     errors: result.errors.slice(0, 20).map(errorToEvidence),
     steps,
+    stepsTruncated: state.truncated,
+    errorsTruncated: result.errors.length > 20,
   };
 }
 
@@ -120,6 +151,7 @@ class MutEndReporter implements Reporter {
   private config: FullConfig | null = null;
   private suite: Suite | null = null;
   private readonly globalErrors: EvidenceError[] = [];
+  private globalErrorsTruncated = false;
 
   onBegin(config: FullConfig, suite: Suite): void {
     this.config = config;
@@ -128,6 +160,7 @@ class MutEndReporter implements Reporter {
 
   onError(error: TestError): void {
     if (this.globalErrors.length < 20) this.globalErrors.push(errorToEvidence(error));
+    else this.globalErrorsTruncated = true;
   }
 
   onEnd(result: FullResult): void {
@@ -160,6 +193,7 @@ class MutEndReporter implements Reporter {
       attemptId,
       runnerStatus: result.status,
       globalErrors: this.globalErrors,
+      globalErrorsTruncated: this.globalErrorsTruncated,
       config: {
         playwrightVersion: this.config.version ?? null,
         workers: this.config.workers !== undefined ? String(this.config.workers) : null,

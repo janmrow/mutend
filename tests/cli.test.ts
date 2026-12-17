@@ -42,6 +42,28 @@ test("unknown command and unknown flags are exit 1 with JSON on stdout when --js
   assert.equal(report.command, "check");
 });
 
+test("REGRESSION: --repo without a value is an argument error and never consumes --json", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mutend-cli-"));
+  try {
+    const experimentPath = join(dir, "experiment.json");
+    writeFileSync(experimentPath, "{}", "utf8");
+    for (const args of [
+      ["run", experimentPath, "--repo", "--json"],
+      ["run", experimentPath, "--json", "--repo"],
+      ["check", experimentPath, "--repo", "--json"],
+    ]) {
+      const result = runCli(args, dir);
+      assert.equal(result.status, 1, args.join(" "));
+      assert.equal(result.stderr, "", `${args.join(" ")}: stdout must stay JSON-only`);
+      const report = parseSingleJson(result.stdout);
+      assert.equal(report.reasonCode, "invalid_argument");
+      assert.match(report.message, /--repo requires a directory value/);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("check --confirm is rejected; missing experiment file is reported", () => {
   const dir = mkdtempSync(join(tmpdir(), "mutend-cli-"));
   try {
@@ -97,6 +119,17 @@ test("check rejects unsupported project shapes at preflight", () => {
       name: "tracked .npmrc",
       mutate: (files) => { files[".npmrc"] = "registry=https://example.invalid/\n"; },
       reason: "unsupported_npmrc",
+    },
+    {
+      name: "tracked npm-shrinkwrap.json alongside package-lock.json",
+      mutate: (files) => {
+        const lock = JSON.parse(files["package-lock.json"] ?? "{}") as Record<string, unknown>;
+        const packages = lock["packages"] as Record<string, Record<string, unknown>>;
+        packages["node_modules/@playwright/test"] = { version: "1.66.0", dev: true };
+        files["npm-shrinkwrap.json"] = JSON.stringify({ ...lock, packages: { ...packages, "node_modules/@playwright/test": { version: "1.55.0" } } });
+        files["package-lock.json"] = JSON.stringify({ ...lock, packages: { ...packages, "node_modules/@playwright/test": { version: "1.55.0" } } });
+      },
+      reason: "conflicting_lockfile",
     },
     {
       name: "gitlab dependency in optionalDependencies",

@@ -22,11 +22,15 @@ and where the safety boundaries are.
   using an empty userconfig and a private (or explicitly chosen) npm cache.
   No install hooks run; no browsers are downloaded automatically.
 - Every experiment cell gets a **fresh physical copy** of the prepared
-  project. Edits are applied, tracked-file integrity is verified (bytes,
-  modes, no symlink substitution), the optional declared build runs per
-  cell, integrity is verified again, then the selected Playwright test runs.
-  Nothing is shared or reused across cells except the read-only preparation
-  template.
+  project. Copying uses `verbatimSymlinks`, preserving npm's relative
+  `node_modules/.bin` links so ordinary local binaries resolve inside their
+  own cell rather than escaping into the shared preparation directory;
+  a `.bin` entry that resolves outside the cell makes the cell
+  inconclusive (`dependency_isolation_failed`). Edits are applied,
+  tracked-file integrity is verified (bytes, modes, no symlink
+  substitution), the optional declared build runs per cell, integrity is
+  verified again, then the selected Playwright test runs. Nothing is
+  shared or reused across cells except the read-only preparation template.
 - All child processes run with an explicit minimal environment (no inherited
   credentials, `NODE_OPTIONS`, Git/npm overrides or Playwright overrides),
   independent `HOME`/`TMPDIR` per cell, `CI=1`, one worker, zero retries, no
@@ -66,11 +70,17 @@ web-server and test code is trusted executable input.
 - Ordinary registry dependencies only.
 
 Unsupported (rejected at preflight when detectable): npm workspaces,
-`file:`/`link:`/tarball/Git dependencies (including `owner/repo` shorthand
-and `git+ssh:`/`ssh://`/`gitlab:`/`bitbucket:` specs, also in
-optional/peer dependencies), project `.npmrc`, submodules, tracked
-symlinks, build scripts with `pre`/`post` lifecycle companions, non-root or
-multiple Playwright configs, non-loopback `webServer` URLs.
+`file:`/`link:`/`workspace:`/tarball/Git dependencies (including
+`owner/repo` shorthand and `git+ssh:`/`ssh://`/`gitlab:`/`bitbucket:` specs,
+also in optional/peer dependencies), project `.npmrc`, submodules, tracked
+symlinks, a tracked `npm-shrinkwrap.json` next to `package-lock.json`
+(`conflicting_lockfile` — npm would give the shrinkwrap precedence over the
+lockfile MutEnd reports from), build scripts with `pre`/`post` lifecycle
+companions, non-root or multiple Playwright configs, non-loopback
+`webServer` URLs. After `npm ci`, the installed `@playwright/test` version
+and the effective reporter version per cell must both equal the locked
+version, otherwise the result is inconclusive
+(`playwright_version_mismatch`).
 
 Not rejected, but with explicit consequences: install hooks are simply not
 executed (`--ignore-scripts`) — if a project requires them, its build/tests
@@ -97,17 +107,37 @@ per-project `webServer` declaration.
   API), written fresh per attempt to a private path with a random attempt
   ID. Human-readable runner output is never the source of truth.
 - A cell is a *valid pass* only with exactly one executed test, one attempt,
-  expected and actual status `passed`, successful runner termination, and a
-  recorded successful `expect` step at the declared file/line. A conditional
-  early return that skips the assertion cannot pass.
+  expected and actual status `passed`, successful runner termination (exit
+  `0`), and a recorded successful `expect` step at the declared file/line. A
+  conditional early return that skips the assertion cannot pass.
 - A cell is a *target failure* (detection evidence) only with exactly one
   failed `expect` at the declared line, a matching single test error at that
   location, correct identity, and no competing hook/fixture/global/timeout
-  failures. Playwright's own assertion timeouts (e.g. `expect(locator)`
+  failures. Attribution additionally requires the recorded test error to
+  correspond to the failed expect: same file/line **and column**, and the
+  same message (real Playwright evidence repeats the expect failure in
+  both places). A caught assertion followed by a different throw on the
+  same line is therefore inconclusive, as is a line on which several
+  distinct `expect` assertions execute (columns differ) — the declared line
+  alone cannot identify which assertion is the target in v1; keeping the
+  target on its own line (or repeating the *same* assertion, e.g. in a
+  loop) avoids this limitation. Process termination is contractual:
+  detection requires the normal Playwright failure exit code `1` with
+  runner status `failed`; a null exit code, signal termination, spawn
+  error, timeout, abort or any other exit code never demonstrates
+  detection. Playwright's own assertion timeouts (e.g. `expect(locator)`
   polling to expiry) surface as a failed expect step and count; test-level
   timeouts (`timedOut`), worker/hook failures, skipped tests, retries and
   ambiguous multi-error failures are inconclusive. Soft-assertion failures
   with multiple errors are treated as ambiguous in v1.
+- The reporter bounds recorded steps (500), errors (20) and message text
+  (1500 chars). Hitting the step/error bounds makes the evidence
+  *incomplete*: omitted steps or errors could change attribution, so the
+  cell is inconclusive (`evidence_incomplete`). Truncated message text is
+  flagged and carries a SHA-256 digest of the complete message, which the
+  confirmation fingerprint incorporates — display truncation alone never
+  makes different failures look identical. Display excerpts
+  (expected/received) are truncated separately and never feed attribution.
 - The reporter records the effective `webServer` configuration; server reuse
   or non-loopback URLs make the cell inconclusive.
 
@@ -129,13 +159,20 @@ stable reason code.
 
 `--confirm` repeats the applicable sequence once with fresh cell
 environments and processes, then compares observations, cell outcomes,
-failure locations and normalized assertion fingerprints. It runs only when
-the first comparison is conclusive: an inconclusive first run is already
-the answer, so `repeatability` stays `not_checked` and no second sequence
-executes (the maximum test executions in the report still shows the
-theoretical bound). Disagreement is `inconclusive`
-(`inconsistent_confirmation`). Two matching runs establish repeatability
-for this experiment, not flake-freedom in general.
+failure locations and normalized assertion fingerprints (which preserve
+routes, URLs and other meaningful values; see `docs/protocol.md`). It runs
+only when the first comparison is conclusive: an inconclusive first run is
+already the answer, so `repeatability` stays `not_checked` and no second
+sequence executes (the maximum test executions in the report still shows
+the theoretical bound). Disagreement is `inconclusive`
+(`inconsistent_confirmation`) with a concise explanation naming the cell
+and the differing outcome or bounded expected/received values. Two
+matching runs establish repeatability for this experiment, not
+flake-freedom in general. Every cell also carries a bounded, sanitized
+`diagnostic` in the JSON report (shown under inconclusive cells in text
+output) so build failures, missing target assertions, wrong selections,
+server problems and source drift are actionable without re-running;
+`reasonCode` remains the stable machine contract.
 
 Interpretation stays observational: a file hash proves changed bytes only;
 activation of the original weak test often remains `unverified` even after a

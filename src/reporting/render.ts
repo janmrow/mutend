@@ -8,7 +8,6 @@ function cellLabel(cell: ReportCell): string {
   let outcome = "NOT RUN";
   if (cell.outcome === "passed") outcome = "PASS";
   else if (cell.outcome === "failed_at_target") outcome = "FAIL at target";
-  else if (cell.outcome === "failed_other") outcome = "FAIL";
   else if (cell.outcome === "inconclusive") outcome = `INCONCLUSIVE${cell.reasonCode ? ` (${cell.reasonCode})` : ""}`;
   return `${left}  ${production.padEnd(13)} / ${test.padEnd(14)} ${outcome}`;
 }
@@ -68,7 +67,12 @@ export function renderText(report: ReportV1): string {
 
   if (report.cells.length > 0) {
     lines.push("");
-    for (const cell of report.cells) lines.push(cellLabel(cell));
+    for (const cell of report.cells) {
+      lines.push(cellLabel(cell));
+      if (cell.outcome === "inconclusive" && cell.diagnostic) {
+        lines.push(`    ${sanitizeText(cell.diagnostic, 300)}`);
+      }
+    }
   }
 
   if (report.observation) {
