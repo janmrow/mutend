@@ -57,14 +57,28 @@ web-server and test code is trusted executable input.
   any, must use a loopback URL, and `reuseExistingServer: true` is rejected
   fail-closed — MutEnd sets `CI=1`, so the Playwright default is a fresh
   server; a busy port fails the cell as inconclusive instead of silently
-  testing an unrelated application).
+  testing an unrelated application). `webServer` must be a single top-level
+  object or declared per project: Playwright 1.66 does not expose top-level
+  `webServer` arrays in reporter evidence, so MutEnd detects them by
+  comparing config-file occurrences with visible servers and fails closed
+  (`unsupported_server_config`). Port-only `webServer` entries (no `url`)
+  are likewise unsupported because loopback binding cannot be verified.
 - Ordinary registry dependencies only.
 
 Unsupported (rejected at preflight when detectable): npm workspaces,
-`file:`/`link:`/tarball/Git dependencies, project `.npmrc`, submodules,
-tracked symlinks, Git LFS content requirements, required install hooks,
-build scripts with `pre`/`post` lifecycle companions, non-root or multiple
-Playwright configs, non-loopback `webServer` URLs.
+`file:`/`link:`/tarball/Git dependencies (including `owner/repo` shorthand
+and `git+ssh:`/`ssh://`/`gitlab:`/`bitbucket:` specs, also in
+optional/peer dependencies), project `.npmrc`, submodules, tracked
+symlinks, build scripts with `pre`/`post` lifecycle companions, non-root or
+multiple Playwright configs, non-loopback `webServer` URLs.
+
+Not rejected, but with explicit consequences: install hooks are simply not
+executed (`--ignore-scripts`) — if a project requires them, its build/tests
+will fail and MutEnd reports inconclusive rather than running them. Git LFS
+pointer files are treated as ordinary committed content and are never
+fetched; a project that needs LFS content at build/test time will fail
+inconclusively. The word `webServer` in config comments also counts toward
+the occurrence heuristic above, so keep prose mentions out of the config.
 
 ## Playwright runner
 
@@ -110,9 +124,13 @@ stable reason code.
 
 `--confirm` repeats the applicable sequence once with fresh cell
 environments and processes, then compares observations, cell outcomes,
-failure locations and normalized assertion fingerprints. Disagreement is
-`inconclusive` (`inconsistent_confirmation`). Two matching runs establish
-repeatability for this experiment, not flake-freedom in general.
+failure locations and normalized assertion fingerprints. It runs only when
+the first comparison is conclusive: an inconclusive first run is already
+the answer, so `repeatability` stays `not_checked` and no second sequence
+executes (the maximum test executions in the report still shows the
+theoretical bound). Disagreement is `inconclusive`
+(`inconsistent_confirmation`). Two matching runs establish repeatability
+for this experiment, not flake-freedom in general.
 
 Interpretation stays observational: a file hash proves changed bytes only;
 activation of the original weak test often remains `unverified` even after a

@@ -59,7 +59,9 @@ function stringRecord(value: unknown): Record<string, string> {
   return out;
 }
 
-const UNSUPPORTED_DEP_PREFIXES = ["file:", "link:", "portal:", "git+", "git@", "github:", "git://"];
+const UNSUPPORTED_DEP_PREFIXES = [
+  "file:", "link:", "portal:", "git+", "git@", "github:", "gitlab:", "bitbucket:", "git://", "ssh://", "git+ssh:",
+];
 
 function assertOrdinaryDependencies(deps: Record<string, string>, extra: unknown, packageName: string): void {
   const check = (name: string, spec: string): void => {
@@ -67,7 +69,9 @@ function assertOrdinaryDependencies(deps: Record<string, string>, extra: unknown
     if (
       UNSUPPORTED_DEP_PREFIXES.some((prefix) => lower.startsWith(prefix)) ||
       lower.endsWith(".tgz") ||
-      lower.endsWith(".tar.gz")
+      lower.endsWith(".tar.gz") ||
+      lower.endsWith(".git") ||
+      /^[\w.-]+\/[\w.-]+$/.test(spec) // owner/repo GitHub shorthand
     ) {
       fail(
         "preflight",
@@ -172,7 +176,13 @@ export async function preflight(repoDir: string, experiment: ExperimentV1): Prom
   }
   const dependencies = stringRecord(manifest["dependencies"]);
   const devDependencies = stringRecord(manifest["devDependencies"]);
-  assertOrdinaryDependencies({ ...dependencies, ...devDependencies }, manifest["overrides"], "package.json");
+  const optionalDependencies = stringRecord(manifest["optionalDependencies"]);
+  const peerDependencies = stringRecord(manifest["peerDependencies"]);
+  assertOrdinaryDependencies(
+    { ...dependencies, ...devDependencies, ...optionalDependencies, ...peerDependencies },
+    manifest["overrides"],
+    "package.json",
+  );
   if (!("@playwright/test" in dependencies) && !("@playwright/test" in devDependencies)) {
     fail("preflight", "playwright_missing", "@playwright/test is not listed in package.json dependencies.", "Add @playwright/test as a devDependency and commit the updated lockfile.");
   }

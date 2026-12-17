@@ -78,4 +78,10 @@ test("confirmation consistency compares outcomes, locations and fingerprints", (
 
   const shorter = { observation: "improvement_observed" as const, cells: [cell("A", "valid_pass")] };
   assert.equal(runsConsistent(first, shorter).consistent, false);
+
+  const differentLine = {
+    observation: "improvement_observed" as const,
+    cells: [cell("A", "valid_pass"), cell("B", "valid_pass"), cell("C", "valid_pass"), { ...cell("D", "target_failure", null, "fp-1"), assertionLine: 9 }],
+  };
+  assert.equal(runsConsistent(first, differentLine).consistent, false);
 });

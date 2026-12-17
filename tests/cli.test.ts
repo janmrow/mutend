@@ -82,6 +82,68 @@ test("check on a minimal valid consumer succeeds; stale base fails with a next a
   }
 });
 
+test("check rejects unsupported project shapes at preflight", () => {
+  const cases: Array<{ name: string; mutate: (files: Record<string, string>) => void; reason: string }> = [
+    {
+      name: "workspaces",
+      mutate: (files) => {
+        const pkg = JSON.parse(files["package.json"] ?? "{}") as Record<string, unknown>;
+        pkg["workspaces"] = ["packages/*"];
+        files["package.json"] = JSON.stringify(pkg);
+      },
+      reason: "unsupported_workspace",
+    },
+    {
+      name: "tracked .npmrc",
+      mutate: (files) => { files[".npmrc"] = "registry=https://example.invalid/\n"; },
+      reason: "unsupported_npmrc",
+    },
+    {
+      name: "gitlab dependency in optionalDependencies",
+      mutate: (files) => {
+        const pkg = JSON.parse(files["package.json"] ?? "{}") as Record<string, unknown>;
+        pkg["optionalDependencies"] = { "some-lib": "gitlab:owner/repo" };
+        files["package.json"] = JSON.stringify(pkg);
+      },
+      reason: "unsupported_dependency",
+    },
+    {
+      name: "owner/repo shorthand dependency",
+      mutate: (files) => {
+        const pkg = JSON.parse(files["package.json"] ?? "{}") as Record<string, unknown>;
+        pkg["dependencies"] = { "some-lib": "owner/repo" };
+        files["package.json"] = JSON.stringify(pkg);
+      },
+      reason: "unsupported_dependency",
+    },
+    {
+      name: "file: dependency",
+      mutate: (files) => {
+        const pkg = JSON.parse(files["package.json"] ?? "{}") as Record<string, unknown>;
+        pkg["devDependencies"] = { "@playwright/test": "1.66.0", "some-lib": "file:../some-lib" };
+        files["package.json"] = JSON.stringify(pkg);
+      },
+      reason: "unsupported_dependency",
+    },
+  ];
+  for (const { name, mutate, reason } of cases) {
+    const files = minimalConsumerFiles();
+    mutate(files);
+    const repo = makeTempRepo(files);
+    const dir = mkdtempSync(join(tmpdir(), "mutend-cli-"));
+    try {
+      const experimentPath = join(dir, "experiment.json");
+      writeFileSync(experimentPath, JSON.stringify(minimalExperiment(repo.sha)), "utf8");
+      const result = runCli(["check", experimentPath, "--repo", repo.dir, "--json"]);
+      assert.equal(result.status, 1, `${name}: expected exit 1, got ${result.status}: ${result.stdout}`);
+      assert.equal(parseSingleJson(result.stdout).reasonCode, reason, name);
+    } finally {
+      repo.cleanup();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
 test("check rejects a non-git directory", () => {
   const repo = makeTempRepo(minimalConsumerFiles());
   const dir = mkdtempSync(join(tmpdir(), "mutend-cli-"));

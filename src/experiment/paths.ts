@@ -107,7 +107,7 @@ export function literalReplace(text: string, before: string, after: string, stag
     if (at === -1) break;
     count += 1;
     if (index === -1) index = at;
-    from = at + Math.max(1, before.length);
+    from = at + 1; // count overlapping occurrences too: "aa" in "aaa" is ambiguous
     if (count > 1) break;
   }
   if (count === 0) {

@@ -107,6 +107,7 @@ export async function runEngine(options: EngineOptions): Promise<{ report: Repor
     ];
 
     if (options.command === "check") {
+      throwIfAborted(options.abortSignal);
       report.status = "ok";
       report.exitCode = 0;
       report.reasonCode = "preflight_ok";
@@ -367,7 +368,13 @@ export async function runEngine(options: EngineOptions): Promise<{ report: Repor
       report.nextAction = comparison.nextAction;
     }
     return finalize();
-  } catch (error) {
+  } catch (caught) {
+    // A signal that arrived at any point wins over later failures: the exit
+    // code must reflect the interruption (130/143), not a raced error.
+    const error =
+      options.abortSignal.aborted && !(caught instanceof Interrupted)
+        ? new Interrupted(options.abortSignal.reason === "SIGTERM" ? 143 : 130)
+        : caught;
     if (error instanceof Interrupted) {
       report.status = "interrupted";
       report.exitCode = error.exitCode;

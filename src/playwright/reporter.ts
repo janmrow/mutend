@@ -6,7 +6,7 @@
  * the fresh private path given by MUTEND_RESULT_PATH, and embeds the
  * MUTEND_ATTEMPT_ID chosen by the engine for this exact execution.
  */
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { relative, sep } from "node:path";
 import type {
   FullConfig,
@@ -71,18 +71,49 @@ function resultToEvidence(result: TestResult) {
 }
 
 interface WebServerInfo {
+  scope: string;
   url: string | null;
+  port: number | null;
   reuseExistingServer: boolean | null;
 }
 
-function webServerInfo(config: FullConfig): WebServerInfo | null {
-  const raw = (config as unknown as { webServer?: unknown }).webServer;
-  if (raw === undefined || raw === null) return null;
-  const record = raw as { url?: unknown; reuseExistingServer?: unknown };
+function webServerRecord(raw: unknown, scope: string): WebServerInfo | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const record = raw as { url?: unknown; port?: unknown; reuseExistingServer?: unknown };
   return {
+    scope,
     url: typeof record.url === "string" ? clean(record.url, 300) : null,
+    port: typeof record.port === "number" ? record.port : null,
     reuseExistingServer: typeof record.reuseExistingServer === "boolean" ? record.reuseExistingServer : null,
   };
+}
+
+function collectWebServers(config: FullConfig): WebServerInfo[] {
+  const out: WebServerInfo[] = [];
+  const rawConfig = config as unknown as { webServer?: unknown; projects?: Array<{ name?: unknown; webServer?: unknown }> };
+  const top = webServerRecord(rawConfig.webServer, "top");
+  if (top) out.push(top);
+  for (const project of rawConfig.projects ?? []) {
+    const scope = `project:${typeof project.name === "string" ? project.name : ""}`;
+    const servers = Array.isArray(project.webServer) ? project.webServer : project.webServer ? [project.webServer] : [];
+    for (const server of servers) {
+      const record = webServerRecord(server, scope);
+      if (record) out.push(record);
+    }
+  }
+  return out;
+}
+
+function countWebServerOccurrences(config: FullConfig): number | null {
+  const configFile = (config as unknown as { configFile?: unknown }).configFile;
+  if (typeof configFile !== "string" || configFile.length === 0) return null;
+  try {
+    if (!existsSync(configFile)) return null;
+    const text = readFileSync(configFile, "utf8");
+    return (text.match(/webServer\s*:/g) ?? []).length;
+  } catch {
+    return null;
+  }
 }
 
 class MutEndReporter implements Reporter {
@@ -134,7 +165,8 @@ class MutEndReporter implements Reporter {
         workers: this.config.workers !== undefined ? String(this.config.workers) : null,
         forbidOnly: this.config.forbidOnly ?? null,
         updateSnapshots: this.config.updateSnapshots !== undefined ? String(this.config.updateSnapshots) : null,
-        webServer: webServerInfo(this.config),
+        webServers: collectWebServers(this.config),
+        webServerOccurrences: countWebServerOccurrences(this.config),
       },
       tests,
     };

@@ -297,27 +297,49 @@ scenario("busy application port fails closed as inconclusive", async () => {
   }
 });
 
-scenario("SIGINT interrupts with cleanup and exit 130", async () => {
-  const made = deliveryVariant("sigint");
-  const tmpBefore = readdirSync(tmpdir()).filter((name) => name.startsWith("mutend-") && !name.startsWith("mutend-accept-")).sort();
-  const child = spawn(process.execPath, [CLI, "run", made.experimentPath, "--repo", made.consumerDir, "--json"], {
-    cwd: work,
-    env: { ...process.env, MUTEND_NPM_CACHE_DIR: npmCache },
-    stdio: ["ignore", "pipe", "pipe"],
+scenario("top-level webServer array fails closed as inconclusive", () => {
+  const made = deliveryVariant("ws-array", {
+    mutate: (dir) => {
+      const config = join(dir, "playwright.config.ts");
+      const text = readFileSync(config, "utf8").replace(
+        "  webServer: {\n    command: \"node server.mjs\",\n    url: \"http://127.0.0.1:4173/\",\n    reuseExistingServer: false,\n    stdout: \"ignore\",\n    stderr: \"ignore\",\n  },",
+        "  webServer: [{ command: \"node server.mjs\", url: \"http://127.0.0.1:4173/\", reuseExistingServer: true, stdout: \"ignore\", stderr: \"ignore\" }],",
+      );
+      assert(text.includes("webServer: [{") , "config mutation did not apply");
+      writeFileSync(config, text, "utf8");
+    },
   });
-  let stdout = "";
-  child.stdout.on("data", (chunk) => { stdout += chunk; });
-  await new Promise((resolvePromise) => setTimeout(resolvePromise, 1500));
-  const closed = new Promise((resolvePromise) => child.on("close", (code) => resolvePromise(code)));
-  child.kill("SIGINT");
-  const code = await closed;
-  assert(code === 130, `expected exit 130 after SIGINT, got ${code}`);
-  const report = JSON.parse(stdout.trim());
-  assert(validateReport(report), `interrupted report violates schema: ${JSON.stringify(validateReport.errors)}`);
-  assert(report.status === "interrupted" && report.exitCode === 130, `unexpected interrupted report: ${JSON.stringify(report).slice(0, 300)}`);
-  await new Promise((resolvePromise) => setTimeout(resolvePromise, 500));
-  const tmpAfter = readdirSync(tmpdir()).filter((name) => name.startsWith("mutend-") && !name.startsWith("mutend-accept-")).sort();
-  assert(JSON.stringify(tmpAfter) === JSON.stringify(tmpBefore), `leftover mutend temp dirs: before=${tmpBefore} after=${tmpAfter}`);
+  const result = runMutend(["run", made.experimentPath, "--repo", made.consumerDir, "--json"]);
+  const report = assertReport(result, { exit: 2, observation: "inconclusive" });
+  assert(
+    ["unsupported_server_config", "server_reuse"].includes(report.reasonCode),
+    `unexpected reasonCode ${report.reasonCode}`,
+  );
+});
+
+scenario("SIGINT and SIGTERM interrupt with cleanup and exit 130/143", async () => {
+  const made = deliveryVariant("sigint");
+  for (const [signal, expectedCode] of [["SIGINT", 130], ["SIGTERM", 143]]) {
+    const tmpBefore = readdirSync(tmpdir()).filter((name) => name.startsWith("mutend-") && !name.startsWith("mutend-accept-")).sort();
+    const child = spawn(process.execPath, [CLI, "run", made.experimentPath, "--repo", made.consumerDir, "--json"], {
+      cwd: work,
+      env: { ...process.env, MUTEND_NPM_CACHE_DIR: npmCache },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    child.stdout.on("data", (chunk) => { stdout += chunk; });
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 1500));
+    const closed = new Promise((resolvePromise) => child.on("close", (code) => resolvePromise(code)));
+    child.kill(signal);
+    const code = await closed;
+    assert(code === expectedCode, `expected exit ${expectedCode} after ${signal}, got ${code}`);
+    const report = JSON.parse(stdout.trim());
+    assert(validateReport(report), `interrupted report violates schema: ${JSON.stringify(validateReport.errors)}`);
+    assert(report.status === "interrupted" && report.exitCode === expectedCode, `unexpected interrupted report: ${JSON.stringify(report).slice(0, 300)}`);
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 500));
+    const tmpAfter = readdirSync(tmpdir()).filter((name) => name.startsWith("mutend-") && !name.startsWith("mutend-accept-")).sort();
+    assert(JSON.stringify(tmpAfter) === JSON.stringify(tmpBefore), `leftover mutend temp dirs after ${signal}: before=${tmpBefore} after=${tmpAfter}`);
+  }
 });
 
 async function main() {

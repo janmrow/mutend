@@ -48,14 +48,27 @@ function atTarget(step: EvidenceStep, target: CellTarget): boolean {
  * is inconclusive, never a pass or a detection.
  */
 export function classifyCell(evidence: ReporterEvidence, target: CellTarget, processExitCode: number | null): Classification {
-  // Effective server configuration must be fail-closed.
-  const webServer = evidence.config.webServer;
-  if (webServer !== null) {
-    if (webServer.reuseExistingServer === true) {
+  // Effective server configuration must be fail-closed. Playwright does not
+  // expose top-level webServer arrays in FullConfig, so hidden servers are
+  // detected by comparing config-file occurrences with visible servers.
+  const visibleServers = evidence.config.webServers ?? [];
+  const occurrences = evidence.config.webServerOccurrences;
+  if (occurrences !== null && occurrences > visibleServers.length) {
+    return inconclusive(
+      "unsupported_server_config",
+      "The Playwright configuration declares webServer entries that are not visible in reporter evidence (for example a top-level webServer array), so server reuse and loopback binding cannot be verified.",
+    );
+  }
+  for (const server of visibleServers) {
+    if (server.scope !== "top" && server.scope !== `project:${target.project}`) continue;
+    if (server.reuseExistingServer === true) {
       return inconclusive("server_reuse", "The Playwright configuration allows reusing an existing server (reuseExistingServer).");
     }
-    if (webServer.url !== null && !isLoopbackUrl(webServer.url)) {
-      return inconclusive("unsupported_server", `The webServer URL "${webServer.url}" is not a loopback address.`);
+    if (server.url === null) {
+      return inconclusive("unsupported_server", "A webServer entry has no verifiable loopback URL (port-only entries are not supported).");
+    }
+    if (!isLoopbackUrl(server.url)) {
+      return inconclusive("unsupported_server", `The webServer URL "${server.url}" is not a loopback address.`);
     }
   }
   const selected = evidence.tests.filter((test) => test.project === target.project && test.file === target.file);

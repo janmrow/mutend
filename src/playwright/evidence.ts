@@ -39,6 +39,14 @@ export interface EvidenceTest {
   results: EvidenceResult[];
 }
 
+export interface EvidenceWebServer {
+  /** "top" for the top-level single-object webServer, otherwise "project:<name>". */
+  scope: string;
+  url: string | null;
+  port: number | null;
+  reuseExistingServer: boolean | null;
+}
+
 export interface ReporterEvidence {
   attemptId: string;
   runnerStatus: string;
@@ -48,7 +56,16 @@ export interface ReporterEvidence {
     workers: string | null;
     forbidOnly: boolean | null;
     updateSnapshots: string | null;
-    webServer: { url: string | null; reuseExistingServer: boolean | null } | null;
+    /** Every webServer visible through the public reporter API. */
+    webServers: EvidenceWebServer[];
+    /**
+     * Occurrences of `webServer:` in the consumer config file text, when the
+     * reporter could read it. Playwright does not expose top-level webServer
+     * arrays in FullConfig (config.webServer is null then), so a mismatch
+     * between occurrences and visible servers means hidden servers whose
+     * reuse/loopback settings cannot be verified.
+     */
+    webServerOccurrences: number | null;
   };
   tests: EvidenceTest[];
 }

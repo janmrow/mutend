@@ -29,8 +29,8 @@ test("literal replacement rejects missing, ambiguous, empty and no-op", () => {
   assert.equal(reason(() => literalReplace("dup dup", "dup", "x")), "edit_ambiguous");
   assert.equal(reason(() => literalReplace("abc", "", "x")), "invalid_edit");
   assert.equal(reason(() => literalReplace("abc", "b", "b")), "invalid_edit");
-  // Overlapping occurrences count as ambiguous ambiguity zone: "aa" in "aaa" occurs once non-overlapping from 0, next from 2 no match.
-  assert.equal(literalReplace("aaa", "aa", "b"), "ba");
+  // Overlapping occurrences count too: "aa" occurs twice (overlapping) in "aaa".
+  assert.equal(reason(() => literalReplace("aaa", "aa", "b")), "edit_ambiguous");
 });
 
 test("CRLF and BOM survive a decode-edit-encode round trip byte-for-byte outside the edit", () => {

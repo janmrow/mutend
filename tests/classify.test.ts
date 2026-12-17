@@ -14,7 +14,7 @@ function passEvidence(steps: EvidenceStep[] = [expectStep(7)]): ReporterEvidence
     attemptId: "attempt-1",
     runnerStatus: "passed",
     globalErrors: [],
-    config: { playwrightVersion: "1.66.0", workers: "1", forbidOnly: true, updateSnapshots: "none", webServer: null },
+    config: { playwrightVersion: "1.66.0", workers: "1", forbidOnly: true, updateSnapshots: "none", webServers: [], webServerOccurrences: 0 },
     tests: [{
       project: "chromium",
       file: "e2e/slots.spec.ts",
@@ -157,16 +157,62 @@ test("global errors, server reuse and non-loopback servers fail closed", () => {
   assert.equal(classifyCell(global, TARGET, 0).reasonCode, "global_error");
 
   const reuse = passEvidence();
-  reuse.config.webServer = { url: "http://127.0.0.1:4173/", reuseExistingServer: true };
+  reuse.config.webServers = [{ scope: "top", url: "http://127.0.0.1:4173/", port: null, reuseExistingServer: true }];
+  reuse.config.webServerOccurrences = 1;
   assert.equal(classifyCell(reuse, TARGET, 0).reasonCode, "server_reuse");
 
   const remote = passEvidence();
-  remote.config.webServer = { url: "http://192.168.1.10:4173/", reuseExistingServer: false };
+  remote.config.webServers = [{ scope: "top", url: "http://192.168.1.10:4173/", port: null, reuseExistingServer: false }];
+  remote.config.webServerOccurrences = 1;
   assert.equal(classifyCell(remote, TARGET, 0).reasonCode, "unsupported_server");
 
   const loopbackWithCiDefaults = passEvidence();
-  loopbackWithCiDefaults.config.webServer = { url: "http://localhost:4173/", reuseExistingServer: null };
+  loopbackWithCiDefaults.config.webServers = [{ scope: "top", url: "http://localhost:4173/", port: null, reuseExistingServer: null }];
+  loopbackWithCiDefaults.config.webServerOccurrences = 1;
   assert.equal(classifyCell(loopbackWithCiDefaults, TARGET, 0).kind, "valid_pass");
+});
+
+test("hidden top-level webServer arrays and port-only servers fail closed", () => {
+  // Top-level array: config file mentions webServer once, reporter sees none.
+  const hidden = passEvidence();
+  hidden.config.webServerOccurrences = 1;
+  assert.equal(classifyCell(hidden, TARGET, 0).reasonCode, "unsupported_server_config");
+
+  const portOnly = passEvidence();
+  portOnly.config.webServers = [{ scope: "project:chromium", url: null, port: 4173, reuseExistingServer: false }];
+  portOnly.config.webServerOccurrences = 1;
+  assert.equal(classifyCell(portOnly, TARGET, 0).reasonCode, "unsupported_server");
+
+  const projectReuse = passEvidence();
+  projectReuse.config.webServers = [{ scope: "project:chromium", url: "http://127.0.0.1:4173/", port: null, reuseExistingServer: true }];
+  projectReuse.config.webServerOccurrences = 1;
+  assert.equal(classifyCell(projectReuse, TARGET, 0).reasonCode, "server_reuse");
+
+  // A different project's server settings do not block the selected project.
+  const otherProject = passEvidence();
+  otherProject.config.webServers = [{ scope: "project:webkit", url: "http://192.168.1.10:4173/", port: null, reuseExistingServer: true }];
+  otherProject.config.webServerOccurrences = 1;
+  assert.equal(classifyCell(otherProject, TARGET, 0).kind, "valid_pass");
+});
+
+test("competing failures veto detection: global error, mislocated error, fixture error, zero errors", () => {
+  const withGlobal = failEvidence(FAIL_MESSAGE, [expectStep(7, FAIL_MESSAGE)]);
+  withGlobal.globalErrors = [{ message: "Error: worker crashed", file: null, line: null }];
+  assert.equal(classifyCell(withGlobal, TARGET, 1).reasonCode, "global_error");
+
+  const mislocated = failEvidence(FAIL_MESSAGE, [expectStep(7, FAIL_MESSAGE)], [
+    { message: FAIL_MESSAGE, file: "e2e/slots.spec.ts", line: 9 },
+  ]);
+  assert.equal(classifyCell(mislocated, TARGET, 1).reasonCode, "ambiguous_failure");
+
+  const fixture = failEvidence(FAIL_MESSAGE, [
+    expectStep(7, FAIL_MESSAGE),
+    { category: "fixture", title: "storageState", file: "e2e/slots.spec.ts", line: 3, errorMessage: "Error: fixture failed" },
+  ]);
+  assert.equal(classifyCell(fixture, TARGET, 1).reasonCode, "hook_failure");
+
+  const noErrors = failEvidence(FAIL_MESSAGE, [expectStep(7, FAIL_MESSAGE)], []);
+  assert.equal(classifyCell(noErrors, TARGET, 1).reasonCode, "evidence_inconsistent");
 });
 
 test("contradictory process/runner statuses are inconclusive", () => {
