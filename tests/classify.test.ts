@@ -418,6 +418,19 @@ test("effective reporter version must match the locked version", () => {
   assert.equal(classifyCell(unknown, versionedTarget, 0).reasonCode, "playwright_version_mismatch");
 });
 
+test("expect evidence without a source column cannot be attributed", () => {
+  const passNoColumn = passEvidence([{ ...expectStep(7), column: null }]);
+  assert.equal(classifyCell(passNoColumn, TARGET, 0).reasonCode, "ambiguous_failure");
+
+  const failNoStepColumn = failEvidence(FAIL_MESSAGE, [{ ...expectStep(7, FAIL_MESSAGE), column: null }]);
+  assert.equal(classifyCell(failNoStepColumn, TARGET, 1).reasonCode, "ambiguous_failure");
+
+  const failNoErrorColumn = failEvidence(FAIL_MESSAGE, [expectStep(7, FAIL_MESSAGE)], [
+    evidenceError(FAIL_MESSAGE, "e2e/slots.spec.ts", 7, null),
+  ]);
+  assert.equal(classifyCell(failNoErrorColumn, TARGET, 1).reasonCode, "ambiguous_failure");
+});
+
 test("legitimate locator and custom-message failures remain attributable", () => {
   const locatorMessage = 'Error: expect(locator).toHaveText(expected) failed\n\nLocator: getByTestId(\'x\')\nExpected: "goodbye"\nReceived: "hello"\nTimeout: 1000ms\n\nCall log:\n  - waiting for getByTestId(\'x\')';
   const locator = classifyCell(failEvidence(locatorMessage, [expectStep(7, locatorMessage, 39)], [

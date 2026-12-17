@@ -127,7 +127,9 @@ per-project `webServer` declaration.
   loop) avoids this limitation. The same identity check applies across
   each pair: the baseline cell (A/C) and its counterpart (B/D) must execute
   the target expect at the same column, otherwise the pair is inconclusive
-  even if each cell alone saw only one expect on that line. Process
+  (with that pair's activation `unverified`) even if each cell alone saw
+  only one expect on that line. Expect evidence without a recorded column
+  likewise cannot be attributed. Process
   termination is contractual:
   detection requires the normal Playwright failure exit code `1` with
   runner status `failed`; a null exit code, signal termination, spawn

@@ -34,7 +34,8 @@ interface CleanedText {
   digest: string;
 }
 
-function cleanWithMeta(text: string, maxLength: number): CleanedText {
+/** Exported for a drift-guard test against normalizeForFingerprint (src/text.ts). */
+export function cleanWithMeta(text: string, maxLength: number): CleanedText {
   const cleaned = text
     .replace(ANSI_PATTERN, "")
     // eslint-disable-next-line no-control-regex -- stripping control characters is the point

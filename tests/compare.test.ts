@@ -100,6 +100,7 @@ test("REGRESSION: different target columns across a pair are ambiguous even when
   const detectedMismatch = compareCells([cell("A", "valid_pass", null, null, null, null, 16), cell("B", "target_failure", null, "fp", null, null, 50)], false);
   assert.equal(detectedMismatch.observation, "inconclusive");
   assert.equal(detectedMismatch.reasonCode, "ambiguous_failure");
+  assert.equal(detectedMismatch.activation.originalPair, "unverified");
 
   const passMismatch = compareCells([cell("A", "valid_pass", null, null, null, null, 16), cell("B", "valid_pass", null, null, null, null, 50)], false);
   assert.equal(passMismatch.observation, "inconclusive");
@@ -113,6 +114,7 @@ test("REGRESSION: different target columns across a pair are ambiguous even when
   ], true);
   assert.equal(candidateMismatch.observation, "inconclusive");
   assert.equal(candidateMismatch.reasonCode, "ambiguous_failure");
+  assert.equal(candidateMismatch.activation.candidatePair, "unverified");
 
   // Same column across the pair stays conclusive.
   const matching = compareCells([cell("A", "valid_pass", null, null, null, null, 16), cell("B", "target_failure", null, "fp", null, null, 16)], false);

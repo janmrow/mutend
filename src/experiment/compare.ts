@@ -27,12 +27,17 @@ function pairColumnMismatch(
   const first = byCell(cells, firstCell);
   const second = byCell(cells, secondCell);
   if (!first || !second || !columnMismatch(first, second)) return null;
-  return inconclusive(
+  const result = inconclusive(
     "ambiguous_failure",
     `Cell ${firstCell} executed the target assertion at column ${first.targetColumn}, but cell ${secondCell} executed a different expect at column ${second.targetColumn} on the same line; the declared line does not identify one assertion across the pair.`,
     "Put the target assertion on its own line (the only distinct expect on that line), then rerun.",
     cells,
   );
+  // The mismatched pair did not differentially separate the implementations
+  // at one identified assertion, whatever the individual cell kinds were.
+  if (firstCell === "A") result.activation.originalPair = "unverified";
+  else result.activation.candidatePair = "unverified";
+  return result;
 }
 
 function outcomeLabel(cell: CellDecisionInput): string {
