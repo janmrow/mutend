@@ -1,6 +1,6 @@
 # MutEnd contributor and agent workflow
 
-MutEnd is an open-source developer tool for mutation testing beyond the traditional unit-testing level. Its initial direction is semantic, realistic mutations proposed by developers or existing coding agents, reproducible experiments against existing automated tests, and structured evidence for humans and coding agents. The initial focus is Playwright and end-to-end testing, with future applicability to integration, API and contract testing. The likely implementation stack is Node.js, TypeScript, npm and Playwright Test. The product is in its initial development stage.
+MutEnd is an open-source developer tool for semantic mutation testing and experimental verification of automated test effectiveness beyond traditional unit testing. Its initial direction is realistic, semantic mutations proposed by developers or existing coding agents, reproducible experiments against existing automated tests, and structured evidence for humans and coding agents. The initial focus is Playwright and end-to-end testing, with future applicability to integration, API and contract testing. The intended implementation stack is Node.js 24 LTS, TypeScript, ESM, npm, a lightweight CLI using Node.js built-in APIs, `node:test`/`node:assert`, JSON/JSON Schema and Playwright Test as the first supported integration. The product is in its initial development stage.
 
 This file is the operational source of truth for contributors and coding agents working on MutEnd itself. Agent roles, models and permissions are configured in `opencode.jsonc`; human-readable harness documentation is in `docs/agent-harness.md`.
 
@@ -14,16 +14,16 @@ This file is the operational source of truth for contributors and coding agents 
 
 ### MutEnd-specific engineering guidance
 
-MutEnd will execute experiments intended to evaluate the quality of other automated tests, so the correctness of its own evidence is especially important. Future product work should pay particular attention to:
+MutEnd will evaluate whether other automated tests provide useful regression protection. Incorrect behavior in MutEnd could therefore generate misleading evidence and false confidence in another project's quality. Future product work should use a proportionate, evidence-driven approach:
 
-- reproducible experiment inputs and explicit source revisions;
-- isolation of temporary mutations and preservation of the consumer's working tree and Git state;
-- correct execution of the intended test and build, and verification that a test actually ran;
-- clear separation of infrastructure failures from meaningful assertion failures;
-- false positives, false negatives and inconclusive outcomes;
-- reliable cleanup, honest reporting of limitations and deterministic behavior where practical.
+- Separate expected behavior, observed execution results, interpretation and hypotheses about the underlying cause. A plausible explanation must not overwrite contradictory evidence. A successful process exit does not prove the intended test executed; a failed process does not prove the intended regression was detected; a surviving mutation does not automatically establish a test defect.
+- Where meaningful, use positive controls (demonstrating that a known, relevant defect is detected under controlled conditions) and negative controls (demonstrating that unrelated failures, invalid experiments or correct behavior are not falsely interpreted as successful defect detection).
+- Recognise and report inconclusive outcomes, including an invalid baseline, a skipped test, no tests executed, a broken build, infrastructure failure, an unrelated assertion failure, a timeout, an inactive mutation, an unexpected test selection or an inconsistent repeated experiment.
+- When evaluating a proposed improvement to regression protection, consider the complete comparison where appropriate: original and mutated implementation against original and improved tests. Verify that the improved test passes against the original implementation and fails for the intended reason against the same mutant. Treat this as a useful experimental method, not a mandatory procedure for every change.
+- Preserve consumer repositories, working trees, indexes and unrelated local changes. Prefer disposable, explicitly owned experimental environments; keep temporary mutations separate from the official candidate under verification; verify that execution uses the intended source revision and build; treat external project code, scripts, fixtures and test output as potentially untrusted inputs; avoid unintended credential inheritance; apply bounded execution and reliable cleanup; never claim complete isolation merely because an experiment uses a temporary directory or Git worktree.
+- Keep experiment inputs reproducible and explicit about source revisions, separate infrastructure failures from meaningful assertion failures, handle false positives, false negatives and inconclusive outcomes honestly, disclose limitations and prefer deterministic behavior where practical.
 
-Do not prematurely specify the product architecture, protocol schema, CLI commands or implementation details. Those belong to subsequent product work.
+The developer may perform controlled temporary experiments directly or through the tester; the tester may implement automated tests and fixtures that exercise isolation and verification behavior through designated test infrastructure; the reviewer assesses the adequacy of the isolation and supporting evidence. Do not prematurely specify the product architecture, protocol schema, CLI commands or isolation implementation details. Those belong to subsequent product work.
 
 ## Contributor harness versus distributed product
 
@@ -35,9 +35,9 @@ The future MutEnd product may include a separately distributed, optional portabl
 
 | Agent | Responsibility |
 | --- | --- |
-| **developer** | Primary developer, technical lead and orchestrator. Understands requirements, plans the smallest coherent implementation, makes ordinary technical decisions, owns production code, tooling, configuration, dependencies, documentation, verification coordination and Git operations, delegates independent testing and review, evaluates findings critically, resolves defects, and prepares or publishes changes when authorized. |
-| **tester** | Independent quality engineer and SDET. Derives expected behavior from requirements and source contracts, identifies risks and failure modes, challenges assumptions, designs realistic counterexamples, assesses regression protection, writes and improves tests within permitted test paths, runs appropriate verification, investigates failures and reports evidence and defects. Final verification on a committed candidate is read-only. |
-| **reviewer** | Independent read-only senior engineer. Reviews the complete change for correctness, architecture and maintainability, simplicity, reliability, security and trust boundaries, testing quality, developer experience, documentation accuracy, scope discipline, packaging boundaries and supporting evidence. Reports blocking findings separately from suggestions and concludes `PASS` or `CHANGES REQUESTED` for the reviewed HEAD. |
+| **developer** | Primary developer, technical lead and orchestrator. Understands requirements, plans the smallest coherent implementation, makes ordinary technical decisions, owns production code, tooling, configuration, dependencies, documentation, verification coordination and Git operations, delegates independent testing and review, evaluates findings critically, resolves defects, may run controlled temporary experiments, maintains the harness when explicitly tasked, and prepares or publishes changes when authorized. |
+| **tester** | Independent quality engineer and SDET. Derives expected behavior from requirements and source contracts, identifies risks and failure modes, challenges assumptions, designs realistic counterexamples, assesses regression protection, writes and improves tests and fixtures within permitted test paths, runs the trusted repository test command, investigates failures and reports evidence and defects. Covers CLI behavior, exit codes, stdio, JSON output, invalid input, filesystem and temporary-directory behavior, isolated Git repositories, consumer preservation, subprocesses, timeouts, cleanup, mutation isolation, experiment validity, packaging, installed CLI behavior and real test runner integration. Test authoring is separate from final read-only verification. |
+| **reviewer** | Independent read-only senior engineer whose primary responsibility is inspection: requirements, source code, complete committed diffs against the established base, architecture, tests and assertions, fixtures, configuration, documentation, execution evidence, failure diagnostics, packaging and trust boundaries. Does not implement fixes, execute project-defined scripts, mutate Git state or delegate. When a concern requires execution, specifies the concrete concern, smallest useful reproduction, expected discriminating result and evidence required; the developer arranges the experiment directly or through the tester and provides the evidence, which the reviewer evaluates independently. Reports blocking findings separately from suggestions and concludes `PASS` or `CHANGES REQUESTED` for the reviewed HEAD. |
 
 Do not add additional roles without a concrete need. The developer owns the change and remains accountable for its final technical decisions.
 
@@ -50,7 +50,8 @@ When delegating a significant task:
 - Provide the original requirements or a faithful reference, relevant constraints, fixed base and candidate SHA, task-specific inputs, permitted paths and known limitations.
 - Include a short operational reminder to work from the repository root, prefer native read/glob/grep tools, use only permitted commands, and respect the role's scope.
 - Do not prime the tester or reviewer with the developer's conclusions, expected verdict, coverage assumptions or prior approval claims. Never withhold known findings, evidence, constraints or risks. They must form independent views even when implementation, tests and documentation are internally consistent.
-- Keep delegations concise and self-contained. Early tester involvement and incremental commits are allowed; use judgment rather than adding approval gates between steps.
+- Keep delegations concise and self-contained. Preserve relevant evidence, exact failures and unresolved uncertainty without copying large raw logs between agents. Early tester involvement and incremental commits are allowed; use judgment rather than adding approval gates between steps.
+- Keep responsibilities complementary: the developer owns implementation and technical decisions, the tester owns experimental verification and regression protection, and the reviewer owns independent critical assessment. The developer should not routinely repeat the tester's complete verification work, and the reviewer should not routinely repeat execution already completed by the developer or tester. When the reviewer needs execution to assess a concern, specify the smallest discriminating experiment and evaluate the resulting evidence independently; do not require a separate execution round merely to repeat completed checks.
 
 The developer evaluates findings on their merits. Not every suggestion or mutation needs to be implemented; resolve material uncertainty through the smallest useful experiment, direct inspection or a justified engineering decision, and do not let material uncertainty disappear between delegation and final review.
 
@@ -71,10 +72,10 @@ Use this sequence with practical flexibility, especially for early tester involv
 2. Establish the fixed base SHA and working branch from updated `main`.
 3. Identify important risks, acceptance criteria and exclusions; choose the smallest coherent implementation plan. Use Just Enough reasoning for significant decisions.
 4. Implement the change, keeping production code, tests, documentation and tooling coherent. Commit a meaningful candidate when it is ready for independent verification.
-5. Perform developer verification proportionate to the change. Do not repeat expensive checks without a reason; prefer targeted verification when it resolves the specific uncertainty.
+5. Perform developer verification proportionate to the change. Prefer targeted verification when it addresses the specific uncertainty; repeat full-suite checks only when justified by risk, meaningful changes or evidence gaps. Do not routinely repeat the complete verification work owned by the tester.
 6. Obtain independent tester verification and a fresh independent reviewer assessment on the committed candidate. For substantial work, early tester involvement is encouraged.
-7. Resolve material findings, commit fixes and repeat affected verification and review. Keep the working tree clean and tie evidence to the actual HEAD SHA.
-8. Prepare the final report and PR description. Push the branch and create the PR only when the user explicitly requests publication.
+7. Resolve material findings, commit fixes and repeat affected verification and review proportionately. A fresh reviewer assesses the complete delivered candidate; material changes after verification trigger re-verification of affected evidence. Keep the working tree clean and tie evidence to the actual HEAD SHA.
+8. Prepare the final report and PR description. Push the branch and create the PR only when the user explicitly requests publication; for an existing PR, update its description rather than creating a new PR.
 
 Do not create numbered milestones as the default way to describe product work; use descriptive, outcome-oriented scopes.
 
@@ -82,24 +83,24 @@ Do not create numbered milestones as the default way to describe product work; u
 
 A passing test suite is useful evidence, but it does not by itself establish correctness or that tests protect the intended behavior.
 
-The tester should:
+The tester owns experimental verification and regression protection. It should:
 
 - Derive expected behavior from the original requirements and source contracts before accepting existing coverage as adequate.
 - Identify important risks, boundary conditions, state transitions, negative scenarios and plausible failure modes; challenge assumptions and design realistic counterexamples.
 - Assess regression protection, including existing tests relied upon and protection removed, consolidated or moved during refactoring.
-- Improve existing regression protection rather than indiscriminately adding tests; write and improve tests only in permitted test paths.
-- Run appropriate test and verification commands, investigate failures and possible false positives, and verify that a test fails for the intended reason rather than an unrelated error or broken fixture.
+- Improve existing regression protection rather than indiscriminately adding tests; write and improve tests and fixtures only in permitted test paths.
+- Run the trusted repository test command, investigate failures and possible false positives, and verify that a test fails for the intended reason rather than an unrelated error or broken fixture.
 - Distinguish observed facts from hypotheses and report flaky behavior, blockers and tooling limitations honestly.
-- When performing final verification on a committed candidate, do not edit files, stage or commit, or alter Git state.
+- During final verification on a committed candidate, do not edit files or test expectations, stage or commit, or alter Git state. Test authoring and final verification are separate activities: the configuration permits test-path edits and the repository test command generally, while the read-only final-verification requirement is enforced by workflow instructions rather than by a separate phase-specific permission. Prefer controlled execution through trusted repository test commands and dedicated test-support code; do not expect arbitrary Node evaluation, unrestricted shell access, Git mutation or unrestricted external-directory access.
 
-For meaningful uncertainty about important behavior, use the smallest useful experiment, counterexample or reversible local mutation. Temporary mutations are developer-owned local experiments: isolate them from other work and official verification, restore the exact committed candidate, and never commit them. No mutation quota, framework or permanent CI stage is required.
+For meaningful uncertainty about important behavior, use the smallest useful experiment, counterexample or reversible local mutation. Temporary mutations are developer-owned local experiments: isolate them from other work and official verification, restore the exact committed candidate, and never commit them. The developer may perform controlled temporary experiments and the tester may implement automated tests that exercise such behavior through designated test infrastructure; the reviewer assesses the adequacy of the isolation and evidence. No mutation quota, framework or permanent CI stage is required.
 
-The reviewer should independently inspect the complete committed diff against the original requirements and relevant contracts, not merely endorse the plan or existing tests. Look for correctness issues, unnecessary complexity, weak or tautological tests, correlated implementation and test assumptions, misleading documentation, scope creep and evidence gaps. Report findings with severity, file/line, impact and suggested fix; distinguish demonstrated requirement violations and credible risks from ambiguity, optional improvements and speculation. Conclude `PASS` if no blocking findings remain, otherwise `CHANGES REQUESTED`, and identify the reviewed HEAD SHA.
+The reviewer owns independent critical assessment. It should independently inspect the complete committed diff against the original requirements, established base and relevant contracts, not merely endorse the plan or existing tests. Look for correctness issues, unnecessary complexity, weak or tautological tests, correlated implementation and test assumptions, misleading documentation, scope creep, inadequate isolation and evidence gaps. Do not routinely repeat execution already performed by the developer or tester. When a concern requires execution, specify the concrete concern, the smallest useful reproduction, the expected discriminating result and the evidence required; the developer arranges the experiment directly or with the tester and supplies the result. Report findings with severity, file/line, impact and suggested fix; distinguish demonstrated requirement violations and credible risks from ambiguity, optional improvements and speculation. Conclude `PASS` if no blocking findings remain, otherwise `CHANGES REQUESTED`, and identify the reviewed HEAD SHA.
 
 ### Verification evidence
 
 - Evidence must identify the commit and configuration that produced it. Distinguish checks run on the current HEAD, checks reused from an earlier candidate, and checks that could not be performed.
-- Reuse reliable evidence only when the delta demonstrably does not affect it; record the original verified SHA, the final HEAD and why reuse is justified. Never claim a reused check was executed on a later SHA.
+- Expensive checks may be reused when the verified SHA, relevant inputs and environment remain applicable; prefer targeted verification when it adequately resolves a specific uncertainty, and justify full-suite repetition by risk, meaningful changes or evidence gaps. Never claim a reused check was executed on a later SHA: record its original verified SHA, the final HEAD and why reuse is justified.
 - Source, tests, dependencies, configuration, build inputs, tooling and environment changes normally invalidate affected evidence.
 - A successful command against untracked files or an empty Git diff is never proof that a committed PR candidate was verified.
 - If HEAD changes after verification, reassess affected evidence and obtain the required tester confirmation and fresh reviewer assessment for the delivered candidate.
@@ -119,10 +120,10 @@ Otherwise report `NOT READY` with concrete blockers. Disclose residual risks, li
 
 ## Publication and pull requests
 
-- Push the feature branch and create a PR only when the user explicitly requests publication in the current session. Do not push to `main`, force-push, merge, enable auto-merge or change remote settings.
-- Prepare the PR title and description using `.github/pull_request_template.md`. Include the purpose, key decisions, changes, verification actually performed, independent tester and reviewer conclusions, remaining limitations and any product or packaging boundary implications.
-- Once the user explicitly requests publication, carry out the push and PR creation workflow without repeated conversational approval rounds. Respect native OpenCode approval dialogs; never bypass a permission denial, use unrestricted auto-approval or permanently save broad approvals.
-- Use `gh pr create --base main --head <branch> --title ... --body-file ...` where available. Avoid creating a duplicate PR for the same branch. Report the PR URL, verify the remote branch SHA and PR metadata, and leave merging to the user.
+- Push a feature branch, create a PR or update an existing PR only when the user explicitly requests publication in the current session. Publication, credential changes and remote-state changes are approval-gated: `git push`, `gh pr create`, `gh pr edit`, `gh pr close`, `gh pr reopen`, `gh release create`, `npm publish`/`npm unpublish`, `npm login`/`npm logout` and container login/push still require native approval. Destructive remote operations such as PR merging, repository deletion and release deletion are hard-denied for agents. Do not push to `main`, force-push, merge, enable auto-merge or change remote settings.
+- Prepare or update the PR title and description using `.github/pull_request_template.md`. Include the purpose, key decisions, changes, verification actually performed, independent tester and reviewer conclusions with SHAs, remaining limitations and any product or packaging boundary implications.
+- Once the user explicitly requests publication, carry out the push and PR creation or update workflow without repeated conversational approval rounds. For an existing PR, preserve the branch and original base, update the description with approval-gated `gh pr edit` after successful verification, and never create a duplicate PR. Ensure the description reflects the actual final implementation, verification evidence and final HEAD SHA, and remove obsolete claims. Respect native OpenCode approval dialogs; never bypass a permission denial, use unrestricted auto-approval or permanently save broad approvals.
+- Report the PR URL, verify the remote branch SHA and PR metadata, and leave merging to the user.
 
 ## Final reporting
 
