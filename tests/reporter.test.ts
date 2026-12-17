@@ -11,6 +11,7 @@ test("reporter digest normalization stays in sync with fingerprint normalization
     "at Object.<anonymous> (/tmp/mutend-aaaaaa/cell-B-1/e2e/slots.spec.ts:7:19)",
     "missing file /tmp/mutend-zzzzzz/cell-D-confirm-9/data.json\r\nnext line",
     "\u001B[31mError: boom\u001B[39m\nExpected: 1",
+    "Error: bell\u0007ring\nExpected: \"a\u0001b\"",
   ];
   for (const sample of samples) {
     const expected = createHash("sha256").update(normalizeForFingerprint(sample)).digest("hex");

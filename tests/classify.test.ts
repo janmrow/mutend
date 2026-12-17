@@ -429,6 +429,12 @@ test("expect evidence without a source column cannot be attributed", () => {
     evidenceError(FAIL_MESSAGE, "e2e/slots.spec.ts", 7, null),
   ]);
   assert.equal(classifyCell(failNoErrorColumn, TARGET, 1).reasonCode, "ambiguous_failure");
+
+  // Mixed numeric/null columns at the target line are likewise unattributable.
+  const passMixed = passEvidence([{ ...expectStep(7), column: null }, expectStep(7)]);
+  assert.equal(classifyCell(passMixed, TARGET, 0).reasonCode, "ambiguous_failure");
+  const failMixed = failEvidence(FAIL_MESSAGE, [{ ...expectStep(7), column: null }, expectStep(7, FAIL_MESSAGE)]);
+  assert.equal(classifyCell(failMixed, TARGET, 1).reasonCode, "ambiguous_failure");
 });
 
 test("legitimate locator and custom-message failures remain attributable", () => {

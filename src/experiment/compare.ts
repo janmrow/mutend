@@ -33,10 +33,14 @@ function pairColumnMismatch(
     "Put the target assertion on its own line (the only distinct expect on that line), then rerun.",
     cells,
   );
-  // The mismatched pair did not differentially separate the implementations
+  // Neither mismatched pair differentially separated the implementations
   // at one identified assertion, whatever the individual cell kinds were.
-  if (firstCell === "A") result.activation.originalPair = "unverified";
-  else result.activation.candidatePair = "unverified";
+  // (Both pairs are checked here: this early return fires on the original
+  // pair before the candidate pair is otherwise evaluated.)
+  const original = { a: byCell(cells, "A"), b: byCell(cells, "B") };
+  if (original.a && original.b && columnMismatch(original.a, original.b)) result.activation.originalPair = "unverified";
+  const candidate = { c: byCell(cells, "C"), d: byCell(cells, "D") };
+  if (candidate.c && candidate.d && columnMismatch(candidate.c, candidate.d)) result.activation.candidatePair = "unverified";
   return result;
 }
 

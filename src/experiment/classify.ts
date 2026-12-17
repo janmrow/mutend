@@ -180,8 +180,8 @@ export function classifyCell(evidence: ReporterEvidence, target: CellTarget, pro
     if (distinctTargetColumns(result.steps, target).length > 1) {
       return inconclusive("ambiguous_failure", "Multiple distinct expect assertions executed on the target line; the line alone does not identify which assertion is the target in v1.");
     }
-    if (distinctTargetColumns(result.steps, target).length === 0 && targetSteps.length > 0) {
-      return inconclusive("ambiguous_failure", "The expect step at the target line carries no source column in reporter evidence, so its assertion identity cannot be verified.");
+    if (targetSteps.some((step) => typeof step.column !== "number")) {
+      return inconclusive("ambiguous_failure", "An expect step at the target line carries no source column in reporter evidence, so its assertion identity cannot be verified.");
     }
     const successfulTargetSteps = targetSteps.filter((step) => step.errorMessage === null);
     if (successfulTargetSteps.length === 0) {
@@ -229,6 +229,9 @@ export function classifyCell(evidence: ReporterEvidence, target: CellTarget, pro
   if (!failedStep) return inconclusive("unrelated_failure");
   if (typeof failedStep.column !== "number" || typeof error.column !== "number") {
     return inconclusive("ambiguous_failure", "The failed expect or the recorded test error carries no source column in reporter evidence, so their correspondence cannot be verified.");
+  }
+  if (targetSteps.some((step) => typeof step.column !== "number")) {
+    return inconclusive("ambiguous_failure", "An expect step at the target line carries no source column in reporter evidence, so its assertion identity cannot be verified.");
   }
   if (failedStep.column !== error.column) {
     return inconclusive(
