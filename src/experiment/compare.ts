@@ -1,0 +1,149 @@
+import type { ClassificationKind } from "../playwright/evidence.js";
+import type { Activation, Observation } from "../protocol/types.js";
+
+export interface CellDecisionInput {
+  cell: "A" | "B" | "C" | "D";
+  kind: ClassificationKind;
+  reasonCode: string | null;
+  assertionLine: number | null;
+  fingerprint: string | null;
+}
+
+export interface Comparison {
+  observation: Observation;
+  reasonCode: string | null;
+  message: string;
+  nextAction: string | null;
+  activation: { originalPair: Activation | null; candidatePair: Activation | null };
+}
+
+function byCell(cells: CellDecisionInput[], cell: string): CellDecisionInput | undefined {
+  return cells.find((entry) => entry.cell === cell);
+}
+
+function inconclusive(reasonCode: string, message: string, nextAction: string | null, cells: CellDecisionInput[]): Comparison {
+  const b = byCell(cells, "B");
+  const d = byCell(cells, "D");
+  return {
+    observation: "inconclusive",
+    reasonCode,
+    message,
+    nextAction,
+    activation: {
+      originalPair: b?.kind === "target_failure" ? "differential_observed" : b ? "unverified" : null,
+      candidatePair: d?.kind === "target_failure" ? "differential_observed" : d?.kind === "valid_pass" ? "unverified" : null,
+    },
+  };
+}
+
+/**
+ * Pure experiment decision rules over ordered cell classifications.
+ * Sequence: A original/original, B mutated/original,
+ * C original/candidate, D mutated/candidate.
+ */
+export function compareCells(
+  cells: CellDecisionInput[],
+  hasCandidate: boolean,
+): Comparison {
+  const a = byCell(cells, "A");
+  if (!a) return inconclusive("missing_baseline", "Cell A (original code, original test) was not executed.", "Fix the execution setup and retry.", cells);
+  if (a.kind === "target_failure") {
+    return inconclusive("invalid_baseline", "Cell A failed at the target assertion against the original implementation; the baseline test does not pass on correct code.", "Fix the original test or the experiment selection, then rerun.", cells);
+  }
+  if (a.kind === "inconclusive") {
+    return inconclusive(a.reasonCode ?? "invalid_baseline", `Cell A (original code, original test) is inconclusive (${a.reasonCode ?? "unknown"}); a valid baseline pass is required.`, "Fix the baseline failure, then rerun the experiment.", cells);
+  }
+
+  const b = byCell(cells, "B");
+  if (!b) return inconclusive("missing_cell", "Cell B (mutated code, original test) was not executed.", "Fix the execution setup and retry.", cells);
+  if (b.kind === "inconclusive") {
+    return inconclusive(b.reasonCode ?? "inconclusive", `Cell B is inconclusive (${b.reasonCode ?? "unknown"}); an infrastructure or unrelated failure is not evidence of detection.`, "Inspect the cell diagnostic, fix the cause, then rerun.", cells);
+  }
+  if (b.kind === "target_failure") {
+    return {
+      observation: "detected_at_target",
+      reasonCode: null,
+      message: "The original test failed at the target assertion against the mutated implementation.",
+      nextAction: "Review whether the mutation is a realistic defect before relying on this detection.",
+      activation: { originalPair: "differential_observed", candidatePair: null },
+    };
+  }
+  // B valid_pass
+  if (!hasCandidate) {
+    return {
+      observation: "no_detection_observed",
+      reasonCode: null,
+      message: "The original test passed against the mutated implementation; no detection was observed for this single mutation.",
+      nextAction: "Strengthen the assertion or distinguishing test data, or check whether the mutated path is exercised at all.",
+      activation: { originalPair: "unverified", candidatePair: null },
+    };
+  }
+
+  const c = byCell(cells, "C");
+  if (!c) return inconclusive("missing_cell", "Cell C (original code, candidate test) was not executed.", "Fix the execution setup and retry.", cells);
+  if (c.kind === "target_failure") {
+    return inconclusive("candidate_baseline_failed", "Cell C (candidate test against original code) failed at the candidate assertion; the candidate does not pass on correct code.", "Fix the candidate test so it passes against the original implementation.", cells);
+  }
+  if (c.kind === "inconclusive") {
+    return inconclusive(c.reasonCode ?? "inconclusive", `Cell C is inconclusive (${c.reasonCode ?? "unknown"}).`, "Fix the candidate or environment problem, then rerun.", cells);
+  }
+
+  const d = byCell(cells, "D");
+  if (!d) return inconclusive("missing_cell", "Cell D (mutated code, candidate test) was not executed.", "Fix the execution setup and retry.", cells);
+  if (d.kind === "inconclusive") {
+    return inconclusive(d.reasonCode ?? "inconclusive", `Cell D is inconclusive (${d.reasonCode ?? "unknown"}).`, "Inspect the cell diagnostic, fix the cause, then rerun.", cells);
+  }
+  if (d.kind === "target_failure") {
+    return {
+      observation: "improvement_observed",
+      reasonCode: null,
+      message: "The candidate test passes against the original implementation and fails at the candidate assertion against the mutated implementation.",
+      nextAction: "Review the intended behavior before adopting the candidate as a permanent test change.",
+      activation: { originalPair: "unverified", candidatePair: "differential_observed" },
+    };
+  }
+  return {
+    observation: "no_improvement_observed",
+    reasonCode: null,
+    message: "The candidate test also passed against the mutated implementation; no improvement was observed for this mutation.",
+    nextAction: "Strengthen the candidate assertion or its distinguishing data and replay the same mutation.",
+    activation: { originalPair: "unverified", candidatePair: "unverified" },
+  };
+}
+
+export interface RunSignature {
+  observation: Observation;
+  cells: CellDecisionInput[];
+}
+
+/** Confirm-run consistency: logical outcomes, failure locations and fingerprints must agree. */
+export function runsConsistent(first: RunSignature, second: RunSignature): { consistent: boolean; detail: string | null } {
+  if (first.observation !== second.observation) {
+    return { consistent: false, detail: `Observations differ (${first.observation} vs ${second.observation}).` };
+  }
+  if (first.cells.length !== second.cells.length) {
+    return { consistent: false, detail: "Executed cell sequences have different lengths." };
+  }
+  for (let i = 0; i < first.cells.length; i++) {
+    const a = first.cells[i];
+    const b = second.cells[i];
+    if (!a || !b) continue;
+    if (a.cell !== b.cell || a.kind !== b.kind) {
+      return { consistent: false, detail: `Cell ${a.cell} outcome differs (${a.kind} vs ${b.kind}).` };
+    }
+    if (a.kind === "target_failure") {
+      if (a.assertionLine !== b.assertionLine) {
+        return { consistent: false, detail: `Cell ${a.cell} failure location differs.` };
+      }
+      if (a.fingerprint !== null && b.fingerprint !== null && a.fingerprint !== b.fingerprint) {
+        return { consistent: false, detail: `Cell ${a.cell} assertion fingerprint differs.` };
+      }
+    }
+  }
+  return { consistent: true, detail: null };
+}
+
+/** Planned cell letters for the experiment shape. */
+export function plannedCells(hasCandidate: boolean): Array<"A" | "B" | "C" | "D"> {
+  return hasCandidate ? ["A", "B", "C", "D"] : ["A", "B"];
+}

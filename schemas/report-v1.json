@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/janmrow/mutend/schemas/report-v1.json",
+  "title": "MutEnd report v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version", "command", "id", "status", "exitCode", "reasonCode", "message",
+    "nextAction", "experimentDigest", "base", "resolvedBase", "lockfileDigest",
+    "mutendVersion", "nodeVersion", "playwrightVersion", "test", "intent",
+    "oracle", "expectedChange", "preview", "plannedSequence",
+    "maxTestExecutions", "warnings", "limitations", "cells", "observation",
+    "activation", "repeatability", "semanticReviewRequired", "cleanup",
+    "stage", "durations"
+  ],
+  "properties": {
+    "version": { "const": 1 },
+    "command": { "type": ["null", "string"], "enum": ["check", "run", null] },
+    "id": { "type": ["null", "string"], "maxLength": 64 },
+    "status": { "type": "string", "enum": ["ok", "error", "inconclusive", "interrupted"] },
+    "exitCode": { "type": "integer", "enum": [0, 1, 2, 130, 143] },
+    "reasonCode": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 },
+    "message": { "type": "string", "maxLength": 2000 },
+    "nextAction": { "type": ["null", "string"], "maxLength": 1000 },
+    "experimentDigest": { "$ref": "#/$defs/sha256OrNull" },
+    "base": { "type": ["null", "string"], "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$|^$" },
+    "resolvedBase": { "type": ["null", "string"], "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$|^$" },
+    "lockfileDigest": { "$ref": "#/$defs/sha256OrNull" },
+    "mutendVersion": { "type": "string", "maxLength": 32 },
+    "nodeVersion": { "type": "string", "maxLength": 32 },
+    "playwrightVersion": { "type": ["null", "string"], "maxLength": 64 },
+    "test": {
+      "type": ["null", "object"],
+      "additionalProperties": false,
+      "required": ["project", "file", "title", "assertionLine"],
+      "properties": {
+        "project": { "type": "string", "maxLength": 512 },
+        "file": { "type": "string", "maxLength": 512 },
+        "title": { "type": "string", "maxLength": 512 },
+        "assertionLine": { "type": "integer", "minimum": 1, "maximum": 1000000 }
+      }
+    },
+    "intent": { "type": ["null", "string"], "maxLength": 2000 },
+    "oracle": { "type": ["null", "string"], "maxLength": 2000 },
+    "expectedChange": { "type": ["null", "string"], "maxLength": 2000 },
+    "preview": {
+      "type": ["null", "object"],
+      "additionalProperties": false,
+      "required": ["mutation", "candidate"],
+      "properties": {
+        "mutation": { "$ref": "#/$defs/editPreview" },
+        "candidate": { "type": ["null", "object"], "additionalProperties": false, "required": ["before", "after", "assertionLine", "originalSha256", "editedSha256"], "properties": { "before": { "type": "string", "maxLength": 8192 }, "after": { "type": "string", "maxLength": 8192 }, "assertionLine": { "type": "integer", "minimum": 1, "maximum": 1000000 }, "originalSha256": { "$ref": "#/$defs/sha256" }, "editedSha256": { "$ref": "#/$defs/sha256" } } }
+      }
+    },
+    "plannedSequence": {
+      "type": "array",
+      "maxItems": 32,
+      "items": { "type": "string", "maxLength": 128 }
+    },
+    "maxTestExecutions": { "type": ["null", "integer"], "minimum": 0, "maximum": 100 },
+    "warnings": { "type": "array", "maxItems": 16, "items": { "type": "string", "maxLength": 500 } },
+    "limitations": { "type": "array", "maxItems": 16, "items": { "type": "string", "maxLength": 500 } },
+    "cells": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["cell", "production", "testKind", "outcome", "reasonCode", "assertionLine", "expected", "received", "fingerprint", "durationMs"],
+        "properties": {
+          "cell": { "type": "string", "enum": ["A", "B", "C", "D"] },
+          "production": { "type": "string", "enum": ["original", "mutated"] },
+          "testKind": { "type": "string", "enum": ["original", "candidate"] },
+          "outcome": { "type": "string", "enum": ["passed", "failed_at_target", "failed_other", "inconclusive", "not_run"] },
+          "reasonCode": { "type": ["null", "string"], "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 },
+          "assertionLine": { "type": ["null", "integer"], "minimum": 1, "maximum": 1000000 },
+          "expected": { "type": ["null", "string"], "maxLength": 512 },
+          "received": { "type": ["null", "string"], "maxLength": 512 },
+          "fingerprint": { "$ref": "#/$defs/sha256OrNull" },
+          "durationMs": { "type": ["null", "integer"], "minimum": 0 }
+        }
+      }
+    },
+    "observation": {
+      "type": ["null", "string"],
+      "enum": ["detected_at_target", "no_detection_observed", "improvement_observed", "no_improvement_observed", "inconclusive", null]
+    },
+    "activation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["originalPair", "candidatePair"],
+      "properties": {
+        "originalPair": { "type": ["null", "string"], "enum": ["unverified", "differential_observed", null] },
+        "candidatePair": { "type": ["null", "string"], "enum": ["unverified", "differential_observed", null] }
+      }
+    },
+    "repeatability": { "type": "string", "enum": ["not_checked", "reproduced", "inconsistent"] },
+    "semanticReviewRequired": { "type": "boolean" },
+    "cleanup": { "type": "string", "enum": ["ok", "failed", "not_needed"] },
+    "stage": { "type": ["null", "string"], "maxLength": 64 },
+    "durations": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["totalMs", "preparationMs"],
+      "properties": {
+        "totalMs": { "type": "integer", "minimum": 0 },
+        "preparationMs": { "type": ["null", "integer"], "minimum": 0 }
+      }
+    }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "sha256OrNull": { "type": ["null", "string"], "pattern": "^[0-9a-f]{64}$" },
+    "editPreview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "before", "after", "originalSha256", "editedSha256"],
+      "properties": {
+        "file": { "type": "string", "maxLength": 512 },
+        "before": { "type": "string", "maxLength": 8192 },
+        "after": { "type": "string", "maxLength": 8192 },
+        "originalSha256": { "$ref": "#/$defs/sha256" },
+        "editedSha256": { "$ref": "#/$defs/sha256" }
+      }
+    }
+  }
+}
