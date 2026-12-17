@@ -79,6 +79,11 @@ pointer files are treated as ordinary committed content and are never
 fetched; a project that needs LFS content at build/test time will fail
 inconclusively. The word `webServer` in config comments also counts toward
 the occurrence heuristic above, so keep prose mentions out of the config.
+Known limitation: the heuristic sees literal (optionally quoted) `webServer:`
+keys in the root config file; a top-level array produced by computed keys or
+imported/spread from another config file is not visible through Playwright's
+public reporter API and cannot be detected this way — use a single-object or
+per-project `webServer` declaration.
 
 ## Playwright runner
 

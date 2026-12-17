@@ -43,7 +43,7 @@ function gitEnv(): Record<string, string> {
   return env;
 }
 
-async function gitText(repo: string, args: string[], stage: string, maxOutputBytes = 16 * 1024 * 1024): Promise<string> {
+async function gitText(repo: string, args: string[], stage: string, maxOutputBytes = 16 * 1024 * 1024, abortSignal?: AbortSignal): Promise<string> {
   const result = await runProcess({
     command: "git",
     args: ["-C", repo, ...args],
@@ -51,7 +51,11 @@ async function gitText(repo: string, args: string[], stage: string, maxOutputByt
     env: gitEnv(),
     timeoutMs: TIMEOUTS.gitMs,
     maxOutputBytes,
+    ...(abortSignal ? { abortSignal } : {}),
   });
+  if (result.aborted) {
+    fail(stage, "interrupted", "Git read was interrupted.");
+  }
   if (result.stdoutTruncated || result.stderrTruncated) {
     fail(stage, "snapshot_too_large", "A Git listing exceeded the output bound.", "Use MutEnd on a smaller consumer snapshot.");
   }
@@ -69,18 +73,18 @@ async function gitText(repo: string, args: string[], stage: string, maxOutputByt
 }
 
 /** Resolve a directory to its repository root, HEAD and object format. Read-only. */
-export async function resolveRepo(dir: string): Promise<ResolvedRepo> {
-  const top = (await gitText(dir, ["rev-parse", "--show-toplevel"], "preflight")).trim();
+export async function resolveRepo(dir: string, abortSignal?: AbortSignal): Promise<ResolvedRepo> {
+  const top = (await gitText(dir, ["rev-parse", "--show-toplevel"], "preflight", undefined, abortSignal)).trim();
   if (!top) {
     fail("preflight", "not_a_git_repository", `"${dir}" is not inside a Git repository.`, "Pass --repo pointing at a Git repository (or run from its root).");
   }
   let objectFormat = "sha1";
   try {
-    objectFormat = (await gitText(top, ["rev-parse", "--show-object-format"], "preflight")).trim() || "sha1";
+    objectFormat = (await gitText(top, ["rev-parse", "--show-object-format"], "preflight", undefined, abortSignal)).trim() || "sha1";
   } catch {
     objectFormat = "sha1";
   }
-  const head = (await gitText(top, ["rev-parse", "HEAD"], "preflight")).trim();
+  const head = (await gitText(top, ["rev-parse", "HEAD"], "preflight", undefined, abortSignal)).trim();
   if (!/^[0-9a-f]+$/.test(head)) {
     fail("preflight", "unborn_head", "The repository has no HEAD commit yet.", "Commit the consumer project first, then pin the experiment to that commit.");
   }
@@ -102,8 +106,8 @@ function validateSnapshotPath(path: string): void {
 }
 
 /** List the committed tree at `base` without checkout hooks or filters. */
-export async function listTree(repoRoot: string, base: string): Promise<TrackedEntry[]> {
-  const raw = await gitText(repoRoot, ["ls-tree", "-r", "-z", "--full-tree", base], "snapshot", 64 * 1024 * 1024);
+export async function listTree(repoRoot: string, base: string, abortSignal?: AbortSignal): Promise<TrackedEntry[]> {
+  const raw = await gitText(repoRoot, ["ls-tree", "-r", "-z", "--full-tree", base], "snapshot", 64 * 1024 * 1024, abortSignal);
   const entries: TrackedEntry[] = [];
   const seen = new Set<string>();
   for (const record of raw.split("\u0000")) {
@@ -139,7 +143,7 @@ interface BatchSpawn {
   done: Promise<{ exitCode: number | null; stderr: string }>;
 }
 
-function spawnCatFile(repoRoot: string, args: string[], input: string, onData: (chunk: Buffer) => void): BatchSpawn {
+function spawnCatFile(repoRoot: string, args: string[], input: string, onData: (chunk: Buffer) => void, abortSignal?: AbortSignal): BatchSpawn {
   const child = spawn("git", ["-C", repoRoot, "cat-file", ...args], {
     cwd: repoRoot,
     env: gitEnv(),
@@ -151,6 +155,18 @@ function spawnCatFile(repoRoot: string, args: string[], input: string, onData: (
   child.stdout?.on("data", onData);
   child.stderr?.on("data", (chunk: Buffer) => stderrChunks.push(chunk));
   child.stdin?.end(input);
+  const killChild = (): void => {
+    try {
+      if (child.pid) process.kill(-child.pid, "SIGTERM");
+      else child.kill("SIGTERM");
+    } catch {
+      // already gone
+    }
+  };
+  if (abortSignal) {
+    if (abortSignal.aborted) killChild();
+    else abortSignal.addEventListener("abort", killChild, { once: true });
+  }
   const done = new Promise<{ exitCode: number | null; stderr: string }>((resolvePromise) => {
     const timer = setTimeout(() => {
       try {
@@ -161,10 +177,12 @@ function spawnCatFile(repoRoot: string, args: string[], input: string, onData: (
     }, TIMEOUTS.gitMs);
     child.on("error", () => {
       clearTimeout(timer);
+      abortSignal?.removeEventListener("abort", killChild);
       resolvePromise({ exitCode: null, stderr: Buffer.concat(stderrChunks).toString("utf8") });
     });
     child.on("close", (code) => {
       clearTimeout(timer);
+      abortSignal?.removeEventListener("abort", killChild);
       resolvePromise({ exitCode: code, stderr: Buffer.concat(stderrChunks).toString("utf8") });
     });
   });
@@ -172,12 +190,13 @@ function spawnCatFile(repoRoot: string, args: string[], input: string, onData: (
 }
 
 /** Fill entry sizes via a single framed batch-check; enforces snapshot limits. */
-export async function fillSizes(repoRoot: string, entries: TrackedEntry[]): Promise<void> {
+export async function fillSizes(repoRoot: string, entries: TrackedEntry[], abortSignal?: AbortSignal): Promise<void> {
   if (entries.length === 0) return;
   const chunks: Buffer[] = [];
   const input = entries.map((entry) => entry.oid).join("\n") + "\n";
-  const batch = spawnCatFile(repoRoot, ["--batch-check=%(objecttype) %(objectsize)"], input, (chunk) => chunks.push(chunk));
+  const batch = spawnCatFile(repoRoot, ["--batch-check=%(objecttype) %(objectsize)"], input, (chunk) => chunks.push(chunk), abortSignal);
   const { exitCode, stderr } = await batch.done;
+  if (abortSignal?.aborted) fail("snapshot", "interrupted", "Git read was interrupted.");
   if (exitCode !== 0) {
     fail("snapshot", "git_failed", `git cat-file --batch-check failed: ${stderr.trim().split("\n")[0] ?? ""}`);
   }
@@ -206,7 +225,7 @@ export async function fillSizes(repoRoot: string, entries: TrackedEntry[]): Prom
  * Read selected blobs through one length-framed `git cat-file --batch` run.
  * Returns contents in the order requested.
  */
-export async function readBlobs(repoRoot: string, entries: TrackedEntry[]): Promise<Buffer[]> {
+export async function readBlobs(repoRoot: string, entries: TrackedEntry[], abortSignal?: AbortSignal): Promise<Buffer[]> {
   const results: Buffer[] = [];
   let buffer = Buffer.alloc(0);
   let pending: { entry: TrackedEntry; remaining: number } | null = null;
@@ -267,8 +286,10 @@ export async function readBlobs(repoRoot: string, entries: TrackedEntry[]): Prom
         streamError = error;
       }
     },
+    abortSignal,
   );
   const { exitCode, stderr } = await frames.done;
+  if (abortSignal?.aborted) fail("snapshot", "interrupted", "Git read was interrupted.");
   if (streamError !== null) throw streamError;
   if (exitCode !== 0) {
     fail("snapshot", "git_failed", `git cat-file --batch failed: ${stderr.trim().split("\n")[0] ?? ""}`);
@@ -284,9 +305,10 @@ export async function materialize(
   repoRoot: string,
   entries: TrackedEntry[],
   destDir: string,
+  abortSignal?: AbortSignal,
 ): Promise<Map<string, TrackedFileState>> {
   await mkdir(destDir, { recursive: true });
-  const contents = await readBlobs(repoRoot, entries);
+  const contents = await readBlobs(repoRoot, entries, abortSignal);
   const state = new Map<string, TrackedFileState>();
   const destRoot = resolve(destDir);
   for (let i = 0; i < entries.length; i++) {

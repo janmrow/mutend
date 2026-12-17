@@ -96,7 +96,7 @@ const CONFIG_PATTERN = /^playwright\.config\.(ts|js|mjs|cjs|mts|cts)$/;
  * Non-executing preflight against the pinned committed tree.
  * Reads tracked blobs only; imports no consumer code and installs nothing.
  */
-export async function preflight(repoDir: string, experiment: ExperimentV1): Promise<Preflight> {
+export async function preflight(repoDir: string, experiment: ExperimentV1, abortSignal?: AbortSignal): Promise<Preflight> {
   assertPlatform();
   validateProductionPath(experiment.mutation.file);
   validateTestPath(experiment.test.file);
@@ -104,7 +104,7 @@ export async function preflight(repoDir: string, experiment: ExperimentV1): Prom
     fail("validation", "invalid_path", "The mutation file and the test file must differ.");
   }
 
-  const repo = await resolveRepo(repoDir);
+  const repo = await resolveRepo(repoDir, abortSignal);
   const expectedLength = repo.objectFormat === "sha256" ? 64 : 40;
   if (experiment.base.length !== expectedLength) {
     fail(
@@ -123,8 +123,8 @@ export async function preflight(repoDir: string, experiment: ExperimentV1): Prom
     );
   }
 
-  const entries = await listTree(repo.root, experiment.base);
-  await fillSizes(repo.root, entries);
+  const entries = await listTree(repo.root, experiment.base, abortSignal);
+  await fillSizes(repo.root, entries, abortSignal);
   const byPath = new Map(entries.map((entry) => [entry.path, entry]));
 
   if (byPath.has(".npmrc")) {
@@ -166,7 +166,7 @@ export async function preflight(repoDir: string, experiment: ExperimentV1): Prom
   }
 
   const selected = [packageEntry, lockEntry, mutationEntry, testEntry];
-  const contents = await readBlobs(repo.root, selected);
+  const contents = await readBlobs(repo.root, selected, abortSignal);
   const [packageBytes, lockBytes, mutationBytes, testBytes] = contents as [Buffer, Buffer, Buffer, Buffer];
   const lockfileDigest = sha256Hex(lockBytes);
 

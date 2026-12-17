@@ -95,7 +95,7 @@ export async function runEngine(options: EngineOptions): Promise<{ report: Repor
     report.experimentDigest = parsed.digest;
     fillFromExperiment(report, experiment);
 
-    const pf = await preflight(options.repoDir, experiment);
+    const pf = await preflight(options.repoDir, experiment, options.abortSignal);
     report.resolvedBase = pf.repo.head;
     report.lockfileDigest = pf.lockfileDigest;
     report.playwrightVersion = pf.playwrightVersion;
@@ -126,7 +126,7 @@ export async function runEngine(options: EngineOptions): Promise<{ report: Repor
     const preparationStarted = Date.now();
     const preparedDir = join(workspace, "prepared");
     await mkdir(preparedDir, { recursive: true });
-    const preparedState = await materialize(pf.repo.root, pf.entries, preparedDir);
+    const preparedState = await materialize(pf.repo.root, pf.entries, preparedDir, options.abortSignal);
 
     // Dependency preparation: once per invocation, no lifecycle scripts, no user npm config.
     const homePrepare = join(workspace, "home-prepare");

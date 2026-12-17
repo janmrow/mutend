@@ -25,17 +25,47 @@ export interface RunProcessOptions {
   /** Set by the caller when SIGINT/SIGTERM arrives; checked periodically. */
   abortSignal?: AbortSignal;
   /**
-   * Record descendant PIDs (via /proc) while the child runs and terminate
-   * any that survive it. Needed for Playwright webServers, which Playwright
-   * launches detached in their own process groups: killing the Playwright
-   * group alone would orphan them. Ownership is by recorded ancestry from
-   * this invocation's child — never by port or process name.
+   * Record descendant PIDs (with /proc starttime identity) while the child
+   * runs and terminate any that survive it. Needed for Playwright
+   * webServers, which Playwright launches detached in their own process
+   * groups: killing the Playwright group alone would orphan them. Ownership
+   * is by recorded ancestry plus starttime re-verification immediately
+   * before signalling — never by port, name, or a bare recycled PID.
    */
   trackDescendants?: boolean;
 }
 
-function readProcTable(): Map<number, { ppid: number; pgrp: number }> {
-  const table = new Map<number, { ppid: number; pgrp: number }>();
+interface ProcInfo {
+  state: string;
+  ppid: number;
+  pgrp: number;
+  /** /proc/<pid>/stat field 22: process start time in clock ticks since boot. */
+  starttime: number;
+}
+
+function parseProcStat(stat: string): ProcInfo | null {
+  const close = stat.lastIndexOf(")");
+  if (close === -1) return null;
+  const fields = stat.slice(close + 2).split(" ");
+  // After comm: [0]=state(3) [1]=ppid(4) [2]=pgrp(5) ... [19]=starttime(22)
+  const state = fields[0] ?? "";
+  const ppid = Number(fields[1]);
+  const pgrp = Number(fields[2]);
+  const starttime = Number(fields[19]);
+  if (!state || !Number.isInteger(ppid) || !Number.isInteger(pgrp) || !Number.isFinite(starttime)) return null;
+  return { state, ppid, pgrp, starttime };
+}
+
+function readProcEntry(pid: number): ProcInfo | null {
+  try {
+    return parseProcStat(readFileSync(`/proc/${pid}/stat`, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function readProcTable(): Map<number, ProcInfo> {
+  const table = new Map<number, ProcInfo>();
   let names: string[];
   try {
     names = readdirSync("/proc");
@@ -45,23 +75,13 @@ function readProcTable(): Map<number, { ppid: number; pgrp: number }> {
   for (const name of names) {
     const pid = Number(name);
     if (!Number.isInteger(pid) || pid <= 0) continue;
-    try {
-      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-      const close = stat.lastIndexOf(")");
-      if (close === -1) continue;
-      const fields = stat.slice(close + 2).split(" ");
-      // fields after comm: state ppid pgrp ...
-      const ppid = Number(fields[1]);
-      const pgrp = Number(fields[2]);
-      if (Number.isInteger(ppid) && Number.isInteger(pgrp)) table.set(pid, { ppid, pgrp });
-    } catch {
-      // Process exited during the scan.
-    }
+    const info = readProcEntry(pid);
+    if (info) table.set(pid, info);
   }
   return table;
 }
 
-function descendantsOf(rootPid: number, table: Map<number, { ppid: number; pgrp: number }>): number[] {
+function descendantsOf(rootPid: number, table: Map<number, ProcInfo>): number[] {
   const found: number[] = [];
   const queue = [rootPid];
   const seen = new Set([rootPid]);
@@ -78,22 +98,34 @@ function descendantsOf(rootPid: number, table: Map<number, { ppid: number; pgrp:
   return found;
 }
 
-function signalPidGroup(pid: number, pgrp: number, signal: NodeJS.Signals): void {
-  try {
-    if (pgrp === pid) process.kill(-pid, signal);
-    else process.kill(pid, signal);
-  } catch {
-    // Already gone.
-  }
+interface TrackedDescendant {
+  starttime: number;
+  pgrp: number;
 }
 
-function isAlive(pid: number): boolean {
+/**
+ * Signal a tracked descendant only if its current /proc identity still
+ * matches the recorded one (same starttime, not a zombie). A recycled PID
+ * belongs to a different process incarnation and is never signalled.
+ * Group signalling requires the process to still lead its recorded group.
+ */
+function signalVerified(pid: number, entry: TrackedDescendant, signal: NodeJS.Signals): boolean {
+  const current = readProcEntry(pid);
+  if (!current || current.starttime !== entry.starttime || current.state === "Z" || current.state === "X") {
+    return false;
+  }
   try {
-    process.kill(pid, 0);
+    if (entry.pgrp === pid && current.pgrp === pid) process.kill(-pid, signal);
+    else process.kill(pid, signal);
     return true;
   } catch {
     return false;
   }
+}
+
+function stillOurs(pid: number, entry: TrackedDescendant): boolean {
+  const current = readProcEntry(pid);
+  return current !== null && current.starttime === entry.starttime && current.state !== "Z" && current.state !== "X";
 }
 
 class BoundedCapture {
@@ -140,9 +172,17 @@ function killGroup(child: ReturnType<typeof spawn>, signal: NodeJS.Signals): voi
   }
 }
 
+function delay(ms: number): Promise<void> {
+  return new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
+}
+
 /**
  * Supervised child process: argument array, no shell, bounded capture with
  * continued draining, timeout and abort escalation over the process group.
+ * Completion is driven by `exit` (not only `close`), so a detached
+ * descendant holding inherited stdio pipes open cannot hang the promise:
+ * tracked descendants are terminated (identity-verified) and the run always
+ * resolves within timeout + grace + a bounded cleanup window.
  */
 export function runProcess(options: RunProcessOptions): Promise<ProcessResult> {
   const graceMs = options.killGraceMs ?? 5_000;
@@ -181,12 +221,14 @@ export function runProcess(options: RunProcessOptions): Promise<ProcessResult> {
     let timedOut = false;
     let aborted = false;
     let graceTimer: NodeJS.Timeout | null = null;
+    let hardTimer: NodeJS.Timeout | null = null;
 
     const finish = (partial: Partial<ProcessResult>): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timeoutTimer);
       if (graceTimer) clearTimeout(graceTimer);
+      if (hardTimer) clearTimeout(hardTimer);
       options.abortSignal?.removeEventListener("abort", onAbort);
       resolve({
         exitCode: partial.exitCode ?? null,
@@ -206,6 +248,10 @@ export function runProcess(options: RunProcessOptions): Promise<ProcessResult> {
       killGroup(child, "SIGTERM");
       graceTimer = setTimeout(() => killGroup(child, "SIGKILL"), graceMs);
       graceTimer.unref?.();
+      // Last resort: if `exit` never arrives (uninterruptible sleep), still
+      // complete so callers cannot hang beyond timeout + grace + cleanup.
+      hardTimer = setTimeout(() => complete({ exitCode: null, signal: "SIGKILL" }), graceMs + 2_000);
+      hardTimer.unref?.();
     };
 
     const onAbort = (): void => {
@@ -228,17 +274,32 @@ export function runProcess(options: RunProcessOptions): Promise<ProcessResult> {
       }
     }
 
-    // Record descendants while the child runs (Playwright webServers are
-    // detached into their own process groups and would otherwise orphan).
-    const trackedDescendants = new Map<number, number>();
+    // Record descendants (with starttime identity) while the child runs.
+    const trackedDescendants = new Map<number, TrackedDescendant>();
     let scanTimer: NodeJS.Timeout | null = null;
     if (options.trackDescendants && child.pid !== undefined) {
       const rootPid = child.pid;
       const scan = (): void => {
         const table = readProcTable();
-        for (const pid of descendantsOf(rootPid, table)) {
+        const current = descendantsOf(rootPid, table);
+        const currentSet = new Set(current);
+        for (const pid of current) {
           const info = table.get(pid);
-          if (info) trackedDescendants.set(pid, info.pgrp);
+          if (info) trackedDescendants.set(pid, { starttime: info.starttime, pgrp: info.pgrp });
+        }
+        // Prune entries that vanished or were recycled during scans — but
+        // only while the root is demonstrably alive. Once the root dies its
+        // descendants are reparented and stop appearing as descendants;
+        // pruning then would forget exactly the orphans we must clean up.
+        // Identity is re-verified by starttime before signalling.
+        const rootInfo = table.get(rootPid);
+        if (rootInfo && rootInfo.state !== "Z" && rootInfo.state !== "X") {
+          for (const [pid, entry] of trackedDescendants) {
+            const info = table.get(pid);
+            if (!currentSet.has(pid) || !info || info.starttime !== entry.starttime) {
+              trackedDescendants.delete(pid);
+            }
+          }
         }
       };
       scan();
@@ -248,26 +309,61 @@ export function runProcess(options: RunProcessOptions): Promise<ProcessResult> {
 
     const cleanupDescendants = async (): Promise<void> => {
       if (scanTimer) clearInterval(scanTimer);
+      scanTimer = null;
       if (!options.trackDescendants || trackedDescendants.size === 0) return;
       const rootPid = child.pid;
-      const survivors = [...trackedDescendants.entries()].filter(([pid]) => pid !== rootPid && isAlive(pid));
+      const survivors = [...trackedDescendants.entries()].filter(
+        ([pid, entry]) => pid !== rootPid && stillOurs(pid, entry),
+      );
       if (survivors.length === 0) return;
-      for (const [pid, pgrp] of survivors) signalPidGroup(pid, pgrp, "SIGTERM");
+      for (const [pid, entry] of survivors) signalVerified(pid, entry, "SIGTERM");
       const deadline = Date.now() + graceMs;
       while (Date.now() < deadline) {
-        if (survivors.every(([pid]) => !isAlive(pid))) return;
-        await new Promise((resolvePromise) => setTimeout(resolvePromise, 100));
+        if (survivors.every(([pid, entry]) => !stillOurs(pid, entry))) return;
+        await delay(100);
       }
-      for (const [pid, pgrp] of survivors) {
-        if (isAlive(pid)) signalPidGroup(pid, pgrp, "SIGKILL");
+      for (const [pid, entry] of survivors) {
+        if (stillOurs(pid, entry)) signalVerified(pid, entry, "SIGKILL");
       }
+      const killDeadline = Date.now() + 1_000;
+      while (Date.now() < killDeadline) {
+        if (survivors.every(([pid, entry]) => !stillOurs(pid, entry))) return;
+        await delay(100);
+      }
+    };
+
+    let closeResolve: () => void = () => undefined;
+    const closedPromise = new Promise<void>((resolvePromise) => {
+      closeResolve = resolvePromise;
+    });
+    child.on("close", () => closeResolve());
+
+    let completionStarted = false;
+    const complete = (partial: Partial<ProcessResult>): void => {
+      if (completionStarted) return;
+      completionStarted = true;
+      void (async () => {
+        await cleanupDescendants();
+        // Let stdio drain briefly after `exit`; descendants are gone by now,
+        // so inherited pipes end and `close` follows promptly.
+        await Promise.race([closedPromise, delay(500)]);
+        try {
+          child.stdout?.destroy();
+        } catch {
+          // Stream already closed.
+        }
+        try {
+          child.stderr?.destroy();
+        } catch {
+          // Stream already closed.
+        }
+        finish(partial);
+      })();
     };
 
     child.stdout?.on("data", (chunk: Buffer) => stdout.push(chunk));
     child.stderr?.on("data", (chunk: Buffer) => stderr.push(chunk));
-    child.on("error", (error) => finish({ spawnError: error.message }));
-    child.on("close", (code, signal) => {
-      void cleanupDescendants().then(() => finish({ exitCode: code, signal }));
-    });
+    child.on("error", (error) => complete({ spawnError: error.message }));
+    child.on("exit", (code, signal) => complete({ exitCode: code, signal }));
   });
 }

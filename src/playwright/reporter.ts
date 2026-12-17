@@ -110,7 +110,7 @@ function countWebServerOccurrences(config: FullConfig): number | null {
   try {
     if (!existsSync(configFile)) return null;
     const text = readFileSync(configFile, "utf8");
-    return (text.match(/webServer\s*:/g) ?? []).length;
+    return (text.match(/["']?webServer["']?\s*:/g) ?? []).length;
   } catch {
     return null;
   }
