@@ -1,0 +1,329 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "default_agent": "developer",
+  // Root model selection does not retain a reasoning variant in OpenCode V2.
+  "model": "opencode-go/muse-ember-1.1",
+
+  // Keep the default model at maximum reasoning for internal sessions too.
+  "providers": {
+    "opencode-go": {
+      "models": {
+        "muse-ember-1.1": {
+          "settings": {
+            "reasoningEffort": "max"
+          }
+        }
+      }
+    }
+  },
+
+  "policies": [
+    // Restrict the project to OpenCode Go.
+    { "action": "provider.use", "resource": "*", "effect": "deny" },
+    { "action": "provider.use", "resource": "opencode-go", "effect": "allow" },
+
+    // Hard-denied operations cannot be approved or overridden by permissions.
+    // Force pushes and destructive refspecs.
+    { "action": "tool.use", "resource": "shell:git push *--force*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push -f*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push * -f*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push *+*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push *--mirror*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push *--delete*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push * :*", "effect": "deny" },
+    // Same restrictions when Git global options precede the push subcommand (for example git -C ... push).
+    { "action": "tool.use", "resource": "shell:git -* push *--force*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git -* push -f*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git -* push * -f*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git -* push *+*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git -* push *--mirror*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git -* push *--delete*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git -* push * :*", "effect": "deny" },
+    // Pushes to protected main, including common refspec spellings.
+    { "action": "tool.use", "resource": "shell:git push main *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push * main *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push *:main *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push *refs/heads/main*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git -* push main *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git -* push * main *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git -* push *:main *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git -* push *refs/heads/main*", "effect": "deny" },
+    // Pull request merging is always a human action; remote deletion is destructive.
+    { "action": "tool.use", "resource": "shell:gh *pr merge*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:gh *api *pulls/*/merge*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:gh *api *-X DELETE*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:gh *api *-XDELETE*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:gh *api *--method DELETE*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:gh *api *--method=DELETE*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:gh *release delete*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:gh *repo delete*", "effect": "deny" },
+    // Privilege escalation.
+    { "action": "tool.use", "resource": "shell:sudo *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:doas *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:su *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:pkexec *", "effect": "deny" },
+    // Git --output writes bypass edit rules.
+    { "action": "tool.use", "resource": "shell:git diff *--out*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git log *--out*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git show *--out*", "effect": "deny" },
+    // Credential and sensitive-file access.
+    { "action": "tool.use", "resource": "shell:gh *auth token*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:gh *auth status*--show-token*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:gh *auth status* -t*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git credential*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git-credential-*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git -* credential fill*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git -* credential approve*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git -* credential reject*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git -* credential-*", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:*/.ssh/*", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:*/.aws/*", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:*/.config/gh/*", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:*/.netrc", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:*/.git-credentials", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:*.npmrc", "effect": "deny" },
+    { "action": "tool.use", "resource": "edit:*/.ssh/*", "effect": "deny" },
+    { "action": "tool.use", "resource": "edit:*/.aws/*", "effect": "deny" },
+    { "action": "tool.use", "resource": "edit:*/.config/gh/*", "effect": "deny" },
+    { "action": "tool.use", "resource": "edit:*/.netrc", "effect": "deny" },
+    { "action": "tool.use", "resource": "edit:*/.git-credentials", "effect": "deny" },
+    { "action": "tool.use", "resource": "edit:*.npmrc", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*/.ssh/*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*/.aws/*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*/.config/gh/*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*/.netrc*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*/.git-credentials*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*.npmrc*", "effect": "deny" }
+  ],
+
+  "permissions": [
+    // Shared defaults; agent rules load later and can refine them.
+    { "action": "external_directory", "resource": "*", "effect": "ask" },
+    { "action": "shell", "resource": "*", "effect": "ask" },
+    { "action": "subagent", "resource": "*", "effect": "deny" },
+    // Publishing and remote-state changes are approval-gated.
+    // Agent rules must preserve these gates; the developer reasserts them after its broad shell allow.
+    { "action": "shell", "resource": "git push *", "effect": "ask" },
+    { "action": "shell", "resource": "git -* push*", "effect": "ask" },
+    { "action": "shell", "resource": "gh pr create *", "effect": "ask" },
+    { "action": "shell", "resource": "gh pr edit *", "effect": "ask" },
+    { "action": "shell", "resource": "gh pr close *", "effect": "ask" },
+    { "action": "shell", "resource": "gh pr reopen *", "effect": "ask" },
+    { "action": "shell", "resource": "gh release create *", "effect": "ask" },
+    { "action": "shell", "resource": "npm publish *", "effect": "ask" },
+    { "action": "shell", "resource": "npm unpublish *", "effect": "ask" }
+  ],
+
+  "agents": {
+    // Disable built-in project roles; keep internal session helpers.
+    "build": { "disabled": true },
+    "plan": { "disabled": true },
+    "general": { "disabled": true },
+    "explore": { "disabled": true },
+
+    "developer": {
+      "mode": "primary",
+      "model": "opencode-go/muse-ember-1.1#max",
+      "description": "Primary developer, technical lead and orchestrator. Owns implementation, tooling, configuration, documentation, verification coordination and Git operations. Makes ordinary technical decisions independently, delegates independent testing and review, and publishes only on explicit request. Follow AGENTS.md.",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "allow" },
+        { "action": "shell", "resource": "*", "effect": "allow" },
+        { "action": "external_directory", "resource": "/tmp", "effect": "allow" },
+        { "action": "external_directory", "resource": "/tmp/*", "effect": "allow" },
+        { "action": "subagent", "resource": "tester", "effect": "allow" },
+        { "action": "subagent", "resource": "reviewer", "effect": "allow" },
+        // Keep these last: agent rules win over the broad shell allow above.
+        // Publication and credential changes.
+        { "action": "shell", "resource": "git push *", "effect": "ask" },
+        { "action": "shell", "resource": "git -* push*", "effect": "ask" },
+        { "action": "shell", "resource": "npm publish *", "effect": "ask" },
+        { "action": "shell", "resource": "npm unpublish *", "effect": "ask" },
+        { "action": "shell", "resource": "docker login *", "effect": "ask" },
+        { "action": "shell", "resource": "docker push *", "effect": "ask" },
+        { "action": "shell", "resource": "docker image push *", "effect": "ask" },
+        { "action": "shell", "resource": "docker build *--push*", "effect": "ask" },
+        { "action": "shell", "resource": "docker buildx* --push*", "effect": "ask" },
+        { "action": "shell", "resource": "npm login *", "effect": "ask" },
+        { "action": "shell", "resource": "npm logout *", "effect": "ask" },
+        { "action": "shell", "resource": "npm adduser *", "effect": "ask" },
+        { "action": "shell", "resource": "npm -*publish*", "effect": "ask" },
+        { "action": "shell", "resource": "npm -*unpublish*", "effect": "ask" },
+        { "action": "shell", "resource": "npm -*login*", "effect": "ask" },
+        { "action": "shell", "resource": "npm -*logout*", "effect": "ask" },
+        { "action": "shell", "resource": "npm -*adduser*", "effect": "ask" },
+        // Global npm installations/configuration, registry mutations and global Git configuration.
+        { "action": "shell", "resource": "npm -g*", "effect": "ask" },
+        { "action": "shell", "resource": "npm --global*", "effect": "ask" },
+        { "action": "shell", "resource": "npm * -g*", "effect": "ask" },
+        { "action": "shell", "resource": "npm * --global*", "effect": "ask" },
+        { "action": "shell", "resource": "npm --location*", "effect": "ask" },
+        { "action": "shell", "resource": "npm * --location*", "effect": "ask" },
+        { "action": "shell", "resource": "npm config set *", "effect": "ask" },
+        { "action": "shell", "resource": "npm config delete *", "effect": "ask" },
+        { "action": "shell", "resource": "npm config edit *", "effect": "ask" },
+        { "action": "shell", "resource": "npm -*config*", "effect": "ask" },
+        { "action": "shell", "resource": "npm set *", "effect": "ask" },
+        { "action": "shell", "resource": "npm -* set*", "effect": "ask" },
+        { "action": "shell", "resource": "npm link *", "effect": "ask" },
+        { "action": "shell", "resource": "npm ln*", "effect": "ask" },
+        { "action": "shell", "resource": "npm -*link*", "effect": "ask" },
+        { "action": "shell", "resource": "npm token *", "effect": "ask" },
+        { "action": "shell", "resource": "npm -*token*", "effect": "ask" },
+        { "action": "shell", "resource": "npm owner *", "effect": "ask" },
+        { "action": "shell", "resource": "npm -*owner*", "effect": "ask" },
+        { "action": "shell", "resource": "npm access *", "effect": "ask" },
+        { "action": "shell", "resource": "npm -*access*", "effect": "ask" },
+        { "action": "shell", "resource": "npm dist-tag *", "effect": "ask" },
+        { "action": "shell", "resource": "npm -*dist-tag*", "effect": "ask" },
+        { "action": "shell", "resource": "npm deprecate *", "effect": "ask" },
+        { "action": "shell", "resource": "npm -*deprecate*", "effect": "ask" },
+        { "action": "shell", "resource": "git *config --global*", "effect": "ask" },
+        { "action": "shell", "resource": "git *config --system*", "effect": "ask" },
+        { "action": "shell", "resource": "git *config */.gitconfig*", "effect": "ask" },
+        // Recursive filesystem removal and destructive Git operations.
+        { "action": "shell", "resource": "rm -r*", "effect": "ask" },
+        { "action": "shell", "resource": "rm -R*", "effect": "ask" },
+        { "action": "shell", "resource": "rm -fr*", "effect": "ask" },
+        { "action": "shell", "resource": "rm -fR*", "effect": "ask" },
+        { "action": "shell", "resource": "rm --recursive*", "effect": "ask" },
+        { "action": "shell", "resource": "rm * -r*", "effect": "ask" },
+        { "action": "shell", "resource": "rm * -R*", "effect": "ask" },
+        { "action": "shell", "resource": "rm * --recursive*", "effect": "ask" },
+        { "action": "shell", "resource": "git *reset --hard*", "effect": "ask" },
+        { "action": "shell", "resource": "git *clean -*", "effect": "ask" },
+        { "action": "shell", "resource": "git *branch -D*", "effect": "ask" },
+        { "action": "shell", "resource": "git *branch -f*", "effect": "ask" },
+        { "action": "shell", "resource": "git *branch -df*", "effect": "ask" },
+        { "action": "shell", "resource": "git *branch -d -f*", "effect": "ask" },
+        { "action": "shell", "resource": "git *branch -d --force*", "effect": "ask" },
+        { "action": "shell", "resource": "git *branch --force*", "effect": "ask" },
+        { "action": "shell", "resource": "git *branch --delete --force*", "effect": "ask" },
+        { "action": "shell", "resource": "git *stash drop*", "effect": "ask" },
+        { "action": "shell", "resource": "git *stash clear*", "effect": "ask" },
+        { "action": "shell", "resource": "git restore *", "effect": "ask" },
+        { "action": "shell", "resource": "git -* restore*", "effect": "ask" },
+        { "action": "shell", "resource": "git checkout *", "effect": "ask" },
+        { "action": "shell", "resource": "git -* checkout*", "effect": "ask" },
+        { "action": "shell", "resource": "git *switch -f*", "effect": "ask" },
+        { "action": "shell", "resource": "git *switch --force*", "effect": "ask" },
+        { "action": "shell", "resource": "git *switch -C*", "effect": "ask" },
+        { "action": "shell", "resource": "git *switch --discard-changes*", "effect": "ask" },
+        // Branch creation remains convenient; generic checkout can discard paths.
+        { "action": "shell", "resource": "git checkout -b*", "effect": "allow" },
+        // GitHub CLI mutations are approval-gated; common read-only inspection stays allowed.
+        { "action": "shell", "resource": "gh *", "effect": "ask" },
+        { "action": "shell", "resource": "gh pr view*", "effect": "allow" },
+        { "action": "shell", "resource": "gh pr list*", "effect": "allow" },
+        { "action": "shell", "resource": "gh pr status*", "effect": "allow" },
+        { "action": "shell", "resource": "gh pr checks*", "effect": "allow" },
+        { "action": "shell", "resource": "gh pr diff*", "effect": "allow" },
+        { "action": "shell", "resource": "gh issue view*", "effect": "allow" },
+        { "action": "shell", "resource": "gh issue list*", "effect": "allow" },
+        { "action": "shell", "resource": "gh issue status*", "effect": "allow" },
+        { "action": "shell", "resource": "gh repo view*", "effect": "allow" },
+        { "action": "shell", "resource": "gh repo list*", "effect": "allow" },
+        { "action": "shell", "resource": "gh release view*", "effect": "allow" },
+        { "action": "shell", "resource": "gh release list*", "effect": "allow" },
+        { "action": "shell", "resource": "gh run view*", "effect": "allow" },
+        { "action": "shell", "resource": "gh run list*", "effect": "allow" },
+        { "action": "shell", "resource": "gh workflow view*", "effect": "allow" },
+        { "action": "shell", "resource": "gh workflow list*", "effect": "allow" },
+        { "action": "shell", "resource": "gh search*", "effect": "allow" },
+        { "action": "shell", "resource": "gh status*", "effect": "allow" },
+        { "action": "shell", "resource": "gh label list*", "effect": "allow" },
+        { "action": "shell", "resource": "gh secret list*", "effect": "allow" },
+        { "action": "shell", "resource": "gh variable list*", "effect": "allow" },
+        { "action": "shell", "resource": "gh project view*", "effect": "allow" },
+        { "action": "shell", "resource": "gh project list*", "effect": "allow" },
+        { "action": "shell", "resource": "gh api *", "effect": "allow" },
+        // gh api mutates when an explicit method, input or field flag is used.
+        { "action": "shell", "resource": "gh *api *-X*", "effect": "ask" },
+        { "action": "shell", "resource": "gh *api *--method*", "effect": "ask" },
+        { "action": "shell", "resource": "gh *api *--input*", "effect": "ask" },
+        { "action": "shell", "resource": "gh *api -f*", "effect": "ask" },
+        { "action": "shell", "resource": "gh *api * -f*", "effect": "ask" },
+        { "action": "shell", "resource": "gh *api -F*", "effect": "ask" },
+        { "action": "shell", "resource": "gh *api * -F*", "effect": "ask" },
+        { "action": "shell", "resource": "gh *api *--field*", "effect": "ask" },
+        { "action": "shell", "resource": "gh *api *--raw-field*", "effect": "ask" }
+      ]
+    },
+
+    "tester": {
+      "mode": "subagent",
+      "model": "opencode-go/deepseek-v4.1-flash#max",
+      "description": "Independent quality engineer and SDET. Derives expected behavior from requirements and source contracts, assesses regression risks, writes tests and fixtures in permitted paths, runs the trusted repository test command, and reports evidence and defects. Covers CLI behavior, exit codes, stdio, JSON output, filesystem and Git isolation, subprocesses, timeouts, cleanup, mutation isolation, packaging and real test runner integration. Does not edit production code, configuration, dependencies, CI or Git state; final verification is read-only. Follow AGENTS.md.",
+      // Explicit allowlist; unlisted actions (including Code Mode and subagents) are denied.
+      "permissions": [
+        { "action": "*", "resource": "*", "effect": "deny" },
+        { "action": "read", "resource": "*", "effect": "allow" },
+        { "action": "glob", "resource": "*", "effect": "allow" },
+        { "action": "grep", "resource": "*", "effect": "allow" },
+        { "action": "webfetch", "resource": "*", "effect": "allow" },
+        { "action": "websearch", "resource": "*", "effect": "allow" },
+        { "action": "read", "resource": "*.env", "effect": "ask" },
+        { "action": "read", "resource": "*.env.*", "effect": "ask" },
+        { "action": "read", "resource": "*.env.example", "effect": "allow" },
+        { "action": "external_directory", "resource": "*", "effect": "ask" },
+        // Test-only edits; production code, tooling, configuration and CI stay read-only.
+        { "action": "edit", "resource": "test/*", "effect": "allow" },
+        { "action": "edit", "resource": "tests/*", "effect": "allow" },
+        { "action": "edit", "resource": "*.test.*", "effect": "allow" },
+        { "action": "edit", "resource": "*.spec.*", "effect": "allow" },
+        // Routine local inspection; prefer the native read, glob and grep tools.
+        { "action": "shell", "resource": "pwd", "effect": "allow" },
+        { "action": "shell", "resource": "ls *", "effect": "allow" },
+        { "action": "shell", "resource": "node --version", "effect": "allow" },
+        { "action": "shell", "resource": "npm --version", "effect": "allow" },
+        { "action": "shell", "resource": "opencode --version", "effect": "allow" },
+        { "action": "shell", "resource": "opencode models --standalone", "effect": "allow" },
+        { "action": "shell", "resource": "opencode debug agents --standalone", "effect": "allow" },
+        { "action": "shell", "resource": "git status *", "effect": "allow" },
+        { "action": "shell", "resource": "git diff *", "effect": "allow" },
+        { "action": "shell", "resource": "git log *", "effect": "allow" },
+        { "action": "shell", "resource": "git show *", "effect": "allow" },
+        { "action": "shell", "resource": "git branch --show-current", "effect": "allow" },
+        { "action": "shell", "resource": "git rev-parse *", "effect": "allow" },
+        { "action": "shell", "resource": "git merge-base *", "effect": "allow" },
+        { "action": "shell", "resource": "git ls-files *", "effect": "allow" },
+        // The trusted repository test command; extend concretely when package scripts exist.
+        { "action": "shell", "resource": "npm test", "effect": "allow" }
+      ]
+    },
+
+    "reviewer": {
+      "mode": "subagent",
+      "model": "opencode-go/glm-5.3#max",
+      "description": "Independent read-only senior engineer. Inspects committed diffs, source code, tests, fixtures, configuration, documentation and verification evidence, and assesses architecture, reliability, security, trust boundaries, scope and test quality. Does not edit files, mutate Git state, execute project-defined scripts or delegate. Specifies concerns that need execution as a minimal discriminating experiment for the developer or tester, evaluates the resulting evidence independently, reports blocking findings separately and concludes PASS or CHANGES REQUESTED for the reviewed HEAD. Follow AGENTS.md.",
+      // Explicit allowlist; unlisted actions (including edits, project scripts, Code Mode and subagents) are denied.
+      "permissions": [
+        { "action": "*", "resource": "*", "effect": "deny" },
+        { "action": "read", "resource": "*", "effect": "allow" },
+        { "action": "glob", "resource": "*", "effect": "allow" },
+        { "action": "grep", "resource": "*", "effect": "allow" },
+        { "action": "webfetch", "resource": "*", "effect": "allow" },
+        { "action": "websearch", "resource": "*", "effect": "allow" },
+        { "action": "read", "resource": "*.env", "effect": "ask" },
+        { "action": "read", "resource": "*.env.*", "effect": "ask" },
+        { "action": "read", "resource": "*.env.example", "effect": "allow" },
+        { "action": "external_directory", "resource": "*", "effect": "ask" },
+        // Routine local inspection; prefer the native read, glob and grep tools.
+        { "action": "shell", "resource": "pwd", "effect": "allow" },
+        { "action": "shell", "resource": "ls *", "effect": "allow" },
+        { "action": "shell", "resource": "node --version", "effect": "allow" },
+        { "action": "shell", "resource": "npm --version", "effect": "allow" },
+        { "action": "shell", "resource": "opencode --version", "effect": "allow" },
+        { "action": "shell", "resource": "opencode models --standalone", "effect": "allow" },
+        { "action": "shell", "resource": "opencode debug agents --standalone", "effect": "allow" },
+        { "action": "shell", "resource": "git status *", "effect": "allow" },
+        { "action": "shell", "resource": "git diff *", "effect": "allow" },
+        { "action": "shell", "resource": "git log *", "effect": "allow" },
+        { "action": "shell", "resource": "git show *", "effect": "allow" },
+        { "action": "shell", "resource": "git branch --show-current", "effect": "allow" },
+        { "action": "shell", "resource": "git rev-parse *", "effect": "allow" },
+        { "action": "shell", "resource": "git merge-base *", "effect": "allow" },
+        { "action": "shell", "resource": "git ls-files *", "effect": "allow" }
+      ]
+    }
+  }
+}
