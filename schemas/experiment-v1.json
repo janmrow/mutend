@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/janmrow/mutend/schemas/experiment-v1.json",
+  "title": "MutEnd experiment v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "id", "base", "intent", "oracle", "expectedChange", "build", "test", "mutation"],
+  "properties": {
+    "version": { "const": 1 },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_-]*$"
+    },
+    "base": {
+      "type": "string",
+      "minLength": 40,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
+    },
+    "intent": { "$ref": "#/$defs/text" },
+    "oracle": { "$ref": "#/$defs/text" },
+    "expectedChange": { "$ref": "#/$defs/text" },
+    "build": {
+      "type": ["null", "string"],
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9:_-]{0,63}$"
+    },
+    "test": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["project", "file", "title", "assertionLine"],
+      "properties": {
+        "project": { "$ref": "#/$defs/name" },
+        "file": { "$ref": "#/$defs/path" },
+        "title": { "$ref": "#/$defs/name" },
+        "assertionLine": { "$ref": "#/$defs/line" }
+      }
+    },
+    "mutation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "before", "after"],
+      "properties": {
+        "file": { "$ref": "#/$defs/path" },
+        "before": { "$ref": "#/$defs/editText" },
+        "after": { "$ref": "#/$defs/editTextAllowEmpty" }
+      }
+    },
+    "candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["before", "after", "assertionLine"],
+      "properties": {
+        "before": { "$ref": "#/$defs/editText" },
+        "after": { "$ref": "#/$defs/editTextAllowEmpty" },
+        "assertionLine": { "$ref": "#/$defs/line" }
+      }
+    }
+  },
+  "$defs": {
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000,
+      "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^(?!\\s)(?!.*\\s$)[^\\u0000-\\u001F\\u007F]+$"
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^[^\\u0000-\\u001F\\u007F\\\\]+$"
+    },
+    "line": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000000
+    },
+    "editText": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8192,
+      "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]*$"
+    },
+    "editTextAllowEmpty": {
+      "type": "string",
+      "minLength": 0,
+      "maxLength": 8192,
+      "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]*$"
+    }
+  }
+}

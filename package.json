@@ -1,0 +1,49 @@
+{
+  "name": "mutend",
+  "version": "0.1.0",
+  "description": "Mutation testing beyond unit tests: reproducible experiments that show whether Playwright tests detect realistic defects.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "mutend": "./dist/cli.js"
+  },
+  "main": "./dist/cli.js",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "files": [
+    "dist/*.js",
+    "dist/protocol/",
+    "dist/experiment/",
+    "dist/execution/",
+    "dist/playwright/",
+    "dist/reporting/",
+    "schemas/",
+    "skills/mutend/",
+    "README.md",
+    "LICENSE",
+    "docs/protocol.md",
+    "docs/execution.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint src tests scripts --max-warnings=0",
+    "test": "tsc -p tsconfig.test.json && node --test \".test-dist/tests/*.test.js\"",
+    "test:acceptance": "npm run build && node scripts/acceptance.mjs",
+    "test:pack": "npm run build && node scripts/pack-check.mjs",
+    "demo": "npm run build && node scripts/demo.mjs",
+    "check": "npm run typecheck && npm run lint && npm run build && npm test && npm run test:pack && npm run test:acceptance"
+  },
+  "dependencies": {
+    "ajv": "8.20.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "@types/node": "24.19.5",
+    "eslint": "9.39.5",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.76.0"
+  }
+}

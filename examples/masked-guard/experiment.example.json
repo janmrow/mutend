@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "id": "masked-guard",
+  "base": "{{BASE_SHA}}",
+  "intent": "A gust is plausible only when it is at least 40 and at least the current wind speed.",
+  "oracle": "The validation rule in the example specification (src/validate.js contract): reject gust < 40 and reject gust < wind.",
+  "expectedChange": "With wind 50 and gust 45 the mutant incorrectly accepts the reading because the second guard is missing.",
+  "build": null,
+  "test": {
+    "project": "chromium",
+    "file": "e2e/guard.spec.ts",
+    "title": "rejects a gust below the current wind speed",
+    "assertionLine": 1
+  },
+  "mutation": {
+    "file": "src/validate.js",
+    "before": "  if (value.gust < 40) return { ok: false, error: \"gust below minimum\" };\n  if (value.gust < value.wind) return { ok: false, error: \"gust below wind speed\" };",
+    "after": "  if (value.gust < 40) return { ok: false, error: \"gust below minimum\" };"
+  },
+  "candidate": {
+    "before": "data: { wind: 50, gust: 10 }",
+    "after": "data: { wind: 50, gust: 45 }",
+    "assertionLine": 1
+  }
+}

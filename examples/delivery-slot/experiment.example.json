@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "id": "delivery-slot-price",
+  "base": "{{BASE_SHA}}",
+  "intent": "The 09:00 delivery slot costs 8 EUR.",
+  "oracle": "The fixed delivery tariff in the example specification: 09:00 costs 8 EUR, 12:00 costs 3 EUR.",
+  "expectedChange": "The 09:00 slot incorrectly displays 3 EUR while 8 EUR remains visible in another slot.",
+  "build": null,
+  "test": {
+    "project": "chromium",
+    "file": "e2e/slots.spec.ts",
+    "title": "shows the price of the 09:00 slot",
+    "assertionLine": 1
+  },
+  "mutation": {
+    "file": "src/slots.js",
+    "before": "const prices = [8, 3];",
+    "after": "const prices = [3, 8];"
+  },
+  "candidate": {
+    "before": "expect(allPrices).toContain(\"8 EUR\");",
+    "after": "expect(firstSlotPrice).toBe(\"8 EUR\");",
+    "assertionLine": 1
+  }
+}

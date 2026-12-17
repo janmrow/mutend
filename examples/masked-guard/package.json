@@ -1,0 +1,11 @@
+{
+  "name": "mutend-masked-guard-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "serve": "node server.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0"
+  }
+}
