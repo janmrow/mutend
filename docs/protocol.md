@@ -88,9 +88,10 @@ Every `check`/`run` invocation produces one versioned report object. With
   `playwrightVersion` is the version locked in `package-lock.json` (the single
   supported npm lockfile; a tracked `npm-shrinkwrap.json` is rejected with
   `conflicting_lockfile` because npm would let it override the lockfile).
-  It is verified against the version `npm ci` actually installs and against
-  the effective reporter version; a mismatch is inconclusive
-  (`playwright_version_mismatch`), never a conclusive result.
+  It is verified against the version `npm ci` actually installs (a mismatch
+  there is a preparation error, exit 1) and against the effective reporter
+  version in each cell (a mismatch there is inconclusive, exit 2). Both
+  report `playwright_version_mismatch` and neither is ever conclusive.
 - `preview`: mutation/candidate literals with before/after SHA-256 hashes.
 - `plannedSequence`, `maxTestExecutions`.
 - `cells`: per-cell outcomes (`passed`, `failed_at_target`, `inconclusive`,
@@ -102,8 +103,9 @@ Every `check`/`run` invocation produces one versioned report object. With
   count as different failures. Normalization preserves meaningful values
   (routes, URLs, endpoint paths, business data and internal whitespace) and
   removes only identifiable execution noise: ANSI codes, source
-  `file:line:column` locations, and paths inside MutEnd's own `mutend-*`
-  temporary workspace. Materially truncated reporter evidence (omitted steps
+  `file:line:column` locations, and paths matching MutEnd's own temporary
+  workspace shape (`mutend-XXXXXX/cell-*`). Application values that merely
+  contain "/mutend-" are preserved. Materially truncated reporter evidence (omitted steps
   or errors) is inconclusive (`evidence_incomplete`); truncated message text
   carries a completeness digest so confirmation can still distinguish
   messages that differ past the reporter's bound.

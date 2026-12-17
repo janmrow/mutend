@@ -104,4 +104,10 @@ export interface Classification {
   received: string | null;
   fingerprint: string | null;
   diagnostic: string | null;
+  /**
+   * Source column of the target expect that executed (the single distinct
+   * column at the target line), when reporter evidence carries one. Lets
+   * pair comparison require the same assertion identity across cells.
+   */
+  targetColumn: number | null;
 }

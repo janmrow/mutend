@@ -22,7 +22,7 @@ export interface CellRunOutcome {
 }
 
 function inconclusive(reasonCode: string, diagnostic: string | null = null): Classification {
-  return { kind: "inconclusive", reasonCode, expected: null, received: null, fingerprint: null, diagnostic };
+  return { kind: "inconclusive", reasonCode, expected: null, received: null, fingerprint: null, diagnostic, targetColumn: null };
 }
 
 function tailDiagnostic(stdout: string, stderr: string): string | null {

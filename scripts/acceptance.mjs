@@ -177,6 +177,29 @@ scenario("multiple same-line expects are ambiguous and inconclusive", () => {
   assert(report.cells[1].diagnostic?.includes("Multiple distinct expect"), `missing ambiguity diagnostic: ${report.cells[1].diagnostic}`);
 });
 
+scenario("different same-line expect executed after mutation is inconclusive", () => {
+  const made = deliveryVariant("cross-cell-column", {
+    mutate: (dir) => {
+      const file = join(dir, "e2e/slots.spec.ts");
+      const text = readFileSync(file, "utf8").replace(
+        'expect(allPrices).toContain("8 EUR");',
+        'firstSlotPrice === "8 EUR" ? expect(firstSlotPrice).toBe("8 EUR") : expect(firstSlotPrice).toBe("3 EUR");',
+      );
+      assert(text.includes("firstSlotPrice ==="), "cross-cell mutation did not apply");
+      writeFileSync(file, text, "utf8");
+    },
+    experimentMutate: (exp) => { delete exp.candidate; },
+  });
+  const result = runMutend(["run", made.experimentPath, "--repo", made.consumerDir, "--json"]);
+  const report = assertReport(result, {
+    exit: 2,
+    observation: "inconclusive",
+    reason: "ambiguous_failure",
+    cells: ["A:passed", "B:passed"],
+  });
+  assert(report.message.includes("different expect at column"), `missing cross-cell diagnostic: ${report.message}`);
+});
+
 scenario("npm binaries resolve inside their own experiment cell", () => {
   const made = deliveryVariant("bin-in-cell", {
     mutate: (dir) => {

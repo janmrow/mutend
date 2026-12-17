@@ -78,9 +78,12 @@ symlinks, a tracked `npm-shrinkwrap.json` next to `package-lock.json`
 lockfile MutEnd reports from), build scripts with `pre`/`post` lifecycle
 companions, non-root or multiple Playwright configs, non-loopback
 `webServer` URLs. After `npm ci`, the installed `@playwright/test` version
-and the effective reporter version per cell must both equal the locked
-version, otherwise the result is inconclusive
-(`playwright_version_mismatch`).
+must equal the locked version (a mismatch is a preparation error, exit 1;
+this is defense-in-depth — with a valid lockfile it should never trigger,
+and exercising it would require a fake registry, so it is covered by code
+inspection rather than an automated scenario). The effective reporter
+version per cell must also equal the locked version, otherwise the cell
+is inconclusive (`playwright_version_mismatch`, exit 2).
 
 Not rejected, but with explicit consequences: install hooks are simply not
 executed (`--ignore-scripts`) — if a project requires them, its build/tests
@@ -121,7 +124,11 @@ per-project `webServer` declaration.
   distinct `expect` assertions execute (columns differ) — the declared line
   alone cannot identify which assertion is the target in v1; keeping the
   target on its own line (or repeating the *same* assertion, e.g. in a
-  loop) avoids this limitation. Process termination is contractual:
+  loop) avoids this limitation. The same identity check applies across
+  each pair: the baseline cell (A/C) and its counterpart (B/D) must execute
+  the target expect at the same column, otherwise the pair is inconclusive
+  even if each cell alone saw only one expect on that line. Process
+  termination is contractual:
   detection requires the normal Playwright failure exit code `1` with
   runner status `failed`; a null exit code, signal termination, spawn
   error, timeout, abort or any other exit code never demonstrates
@@ -134,9 +141,11 @@ per-project `webServer` declaration.
   (1500 chars). Hitting the step/error bounds makes the evidence
   *incomplete*: omitted steps or errors could change attribution, so the
   cell is inconclusive (`evidence_incomplete`). Truncated message text is
-  flagged and carries a SHA-256 digest of the complete message, which the
-  confirmation fingerprint incorporates — display truncation alone never
-  makes different failures look identical. Display excerpts
+  flagged and carries a SHA-256 digest of the complete
+  *fingerprint-normalized* message, which the confirmation fingerprint
+  incorporates — display truncation alone never makes different failures
+  look identical, and equivalent failures in different cell directories
+  still digest identically. Display excerpts
   (expected/received) are truncated separately and never feed attribution.
 - The reporter records the effective `webServer` configuration; server reuse
   or non-loopback URLs make the cell inconclusive.

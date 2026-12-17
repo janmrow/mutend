@@ -11,6 +11,28 @@ export interface CellDecisionInput {
   /** Bounded display excerpts, used only to explain confirmation disagreement. */
   expected?: string | null;
   received?: string | null;
+  /** Source column of the executed target expect, when known. */
+  targetColumn?: number | null;
+}
+
+function columnMismatch(a: CellDecisionInput, b: CellDecisionInput): boolean {
+  return typeof a.targetColumn === "number" && typeof b.targetColumn === "number" && a.targetColumn !== b.targetColumn;
+}
+
+function pairColumnMismatch(
+  cells: CellDecisionInput[],
+  firstCell: "A" | "C",
+  secondCell: "B" | "D",
+): Comparison | null {
+  const first = byCell(cells, firstCell);
+  const second = byCell(cells, secondCell);
+  if (!first || !second || !columnMismatch(first, second)) return null;
+  return inconclusive(
+    "ambiguous_failure",
+    `Cell ${firstCell} executed the target assertion at column ${first.targetColumn}, but cell ${secondCell} executed a different expect at column ${second.targetColumn} on the same line; the declared line does not identify one assertion across the pair.`,
+    "Put the target assertion on its own line (the only distinct expect on that line), then rerun.",
+    cells,
+  );
 }
 
 function outcomeLabel(cell: CellDecisionInput): string {
@@ -76,6 +98,8 @@ export function compareCells(
   if (b.kind === "inconclusive") {
     return inconclusive(b.reasonCode ?? "inconclusive", `Cell B is inconclusive (${b.reasonCode ?? "unknown"}); an infrastructure or unrelated failure is not evidence of detection.`, "Inspect the cell diagnostic, fix the cause, then rerun.", cells);
   }
+  const originalMismatch = pairColumnMismatch(cells, "A", "B");
+  if (originalMismatch) return originalMismatch;
   if (b.kind === "target_failure") {
     return {
       observation: "detected_at_target",
@@ -110,6 +134,8 @@ export function compareCells(
   if (d.kind === "inconclusive") {
     return inconclusive(d.reasonCode ?? "inconclusive", `Cell D is inconclusive (${d.reasonCode ?? "unknown"}).`, "Inspect the cell diagnostic, fix the cause, then rerun.", cells);
   }
+  const candidateMismatch = pairColumnMismatch(cells, "C", "D");
+  if (candidateMismatch) return candidateMismatch;
   if (d.kind === "target_failure") {
     return {
       observation: "improvement_observed",
@@ -135,10 +161,11 @@ export interface RunSignature {
 
 /** Confirm-run consistency: logical outcomes, failure locations and fingerprints must agree. */
 export function runsConsistent(first: RunSignature, second: RunSignature): { consistent: boolean; detail: string | null } {
-  if (first.cells.length !== second.cells.length) {
-    return { consistent: false, detail: "Executed cell sequences have different lengths." };
-  }
-  for (let i = 0; i < first.cells.length; i++) {
+  // Compare the common prefix first: when the confirmation run stopped
+  // early (or ran longer), the first differing cell is the actionable
+  // explanation, not merely the length difference.
+  const common = Math.min(first.cells.length, second.cells.length);
+  for (let i = 0; i < common; i++) {
     const a = first.cells[i];
     const b = second.cells[i];
     if (!a || !b) continue;
@@ -149,6 +176,9 @@ export function runsConsistent(first: RunSignature, second: RunSignature): { con
       if (a.assertionLine !== b.assertionLine) {
         return { consistent: false, detail: `Cell ${a.cell} failure location differs (first run line ${a.assertionLine}, confirmation line ${b.assertionLine}).` };
       }
+      if (columnMismatch(a, b)) {
+        return { consistent: false, detail: `Cell ${a.cell} target assertion column differs (first run column ${a.targetColumn}, confirmation column ${b.targetColumn}).` };
+      }
       if (a.fingerprint !== null && b.fingerprint !== null && a.fingerprint !== b.fingerprint) {
         const firstValues = valueDetail(a);
         const secondValues = valueDetail(b);
@@ -158,6 +188,9 @@ export function runsConsistent(first: RunSignature, second: RunSignature): { con
         return { consistent: false, detail: `Cell ${a.cell} assertion fingerprint differs.${values}` };
       }
     }
+  }
+  if (first.cells.length !== second.cells.length) {
+    return { consistent: false, detail: `Executed cell sequences have different lengths (first run ${first.cells.length} cells, confirmation ${second.cells.length} cells) with agreeing common cells.` };
   }
   if (first.observation !== second.observation) {
     return { consistent: false, detail: `Observations differ (${first.observation} vs ${second.observation}).` };

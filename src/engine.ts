@@ -374,7 +374,7 @@ async function runEngineInternal(options: EngineOptions): Promise<{ report: Repo
         await verifyIntegrity(cellDir, expected, `After test execution in cell ${cell}`);
       } catch (error) {
         if (error instanceof MutendError) {
-          classification = { kind: "inconclusive", reasonCode: "source_drift", expected: null, received: null, fingerprint: null, diagnostic: error.message };
+          classification = { kind: "inconclusive", reasonCode: "source_drift", expected: null, received: null, fingerprint: null, diagnostic: error.message, targetColumn: null };
         } else {
           throw error;
         }
@@ -397,6 +397,7 @@ async function runEngineInternal(options: EngineOptions): Promise<{ report: Repo
           fingerprint: classification.fingerprint,
           expected: classification.expected,
           received: classification.received,
+          targetColumn: classification.targetColumn,
         },
         reportCell: {
           cell,
@@ -463,7 +464,7 @@ async function runEngineInternal(options: EngineOptions): Promise<{ report: Repo
         report.reasonCode = "inconsistent_confirmation";
         report.status = "inconclusive";
         report.exitCode = 2;
-        report.message = `The confirmation run disagreed with the first run (${consistency.detail ?? "outcomes differ"}).`;
+        report.message = `The confirmation run disagreed with the first run: ${consistency.detail ?? "outcomes differ."}`;
         report.nextAction = "Investigate flakiness or environment instability, then rerun the complete experiment.";
         report.stage = "confirmation";
       }

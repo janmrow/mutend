@@ -40,10 +40,20 @@ function cleanWithMeta(text: string, maxLength: number): CleanedText {
     // eslint-disable-next-line no-control-regex -- stripping control characters is the point
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ");
   const truncated = cleaned.length > maxLength;
+  // Digest the fingerprint-normalized complete message (same normalization
+  // as normalizeForFingerprint in src/text.ts: line endings, source
+  // locations, and MutEnd workspace cell paths), so equivalent failures in
+  // different temporary cell directories digest identically while
+  // meaningful differences past the bound still change the digest.
+  const normalized = cleaned
+    .replace(/\r\n?/g, "\n")
+    .replace(/\S+\.(?:ts|tsx|js|jsx|mjs|cjs|mts|cts):\d+:\d+/g, "<location>")
+    .replace(/[^\s"'()<>]*\/mutend-[A-Za-z0-9]{6}\/cell-[^\s"'()<>]*/g, "<path>")
+    .trim();
   return {
     text: truncated ? cleaned.slice(0, maxLength) : cleaned,
     truncated,
-    digest: createHash("sha256").update(cleaned).digest("hex"),
+    digest: createHash("sha256").update(normalized).digest("hex"),
   };
 }
 

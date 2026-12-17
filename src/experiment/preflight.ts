@@ -137,7 +137,7 @@ export async function preflight(repoDir: string, experiment: ExperimentV1, abort
     fail(
       "preflight",
       "conflicting_lockfile",
-      "The consumer tracks npm-shrinkwrap.json alongside package-lock.json; npm gives the shrinkwrap precedence, so the versions `npm ci` installs could differ from the package-lock.json versions MutEnd reports.",
+      "The consumer tracks npm-shrinkwrap.json; npm gives a shrinkwrap precedence over package-lock.json, so the versions `npm ci` installs could differ from the versions MutEnd reports from the lockfile.",
       "Remove the tracked npm-shrinkwrap.json; package-lock.json is the single supported npm lockfile.",
     );
   }

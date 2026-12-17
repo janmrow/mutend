@@ -3,7 +3,7 @@ import { normalizeForFingerprint, sanitizeText, stripAnsi } from "../text.js";
 import type { CellTarget, Classification, EvidenceStep, ReporterEvidence } from "../playwright/evidence.js";
 
 function inconclusive(reasonCode: string, diagnostic: string | null = null): Classification {
-  return { kind: "inconclusive", reasonCode, expected: null, received: null, fingerprint: null, diagnostic };
+  return { kind: "inconclusive", reasonCode, expected: null, received: null, fingerprint: null, diagnostic, targetColumn: null };
 }
 
 function firstLine(text: string): string {
@@ -184,7 +184,10 @@ export function classifyCell(evidence: ReporterEvidence, target: CellTarget, pro
     if (successfulTargetSteps.length === 0) {
       return inconclusive("missing_target_assertion", `No successful expect executed at ${target.file}:${target.assertionLine}.`);
     }
-    return { kind: "valid_pass", reasonCode: null, expected: null, received: null, fingerprint: null, diagnostic: null };
+    return {
+      kind: "valid_pass", reasonCode: null, expected: null, received: null, fingerprint: null, diagnostic: null,
+      targetColumn: distinctTargetColumns(result.steps, target)[0] ?? null,
+    };
   }
 
   // result.status === "failed"
@@ -249,5 +252,6 @@ export function classifyCell(evidence: ReporterEvidence, target: CellTarget, pro
     received,
     fingerprint,
     diagnostic: firstLine(message),
+    targetColumn: failedStep.column ?? null,
   };
 }

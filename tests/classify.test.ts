@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { classifyCell } from "../src/experiment/classify.js";
 import type { CellTarget, EvidenceError, EvidenceStep, ReporterEvidence } from "../src/playwright/evidence.js";
@@ -57,7 +58,9 @@ function failEvidence(message: string, steps: EvidenceStep[], errors = [evidence
 const FAIL_MESSAGE = "Error: expect(received).toBe(expected)\n\nExpected: \"8 EUR\"\nReceived: \"3 EUR\"";
 
 test("valid pass requires a successful expect at the declared line", () => {
-  assert.equal(classifyCell(passEvidence(), TARGET, 0).kind, "valid_pass");
+  const pass = classifyCell(passEvidence(), TARGET, 0);
+  assert.equal(pass.kind, "valid_pass");
+  assert.equal(pass.targetColumn, stepColumn(7));
   // Conditional early return: test passed but the declared assertion never executed.
   const noTarget = classifyCell(passEvidence([expectStep(5)]), TARGET, 0);
   assert.equal(noTarget.kind, "inconclusive");
@@ -70,6 +73,7 @@ test("target failure yields expected/received and a stable fingerprint", () => {
   const ev = failEvidence(FAIL_MESSAGE, [expectStep(7, FAIL_MESSAGE)]);
   const result = classifyCell(ev, TARGET, 1);
   assert.equal(result.kind, "target_failure");
+  assert.equal(result.targetColumn, stepColumn(7));
   assert.equal(result.expected, "\"8 EUR\"");
   assert.equal(result.received, "\"3 EUR\"");
   assert.ok(result.fingerprint);
@@ -256,6 +260,14 @@ test("REGRESSION: different routes/URLs are different failures, not reproduced",
   const endpointA = fingerprintOf('Error: expect(received).toBe(expected)\n\nExpected: "/api/v1/orders/42"\nReceived: "/api/v1/orders/43"');
   const endpointB = fingerprintOf('Error: expect(received).toBe(expected)\n\nExpected: "/api/v1/orders/42"\nReceived: "/api/v1/orders/44"');
   assert.notEqual(endpointA, endpointB);
+
+  // Application routes merely containing "/mutend-" are data, not workspace noise.
+  const mutendRouteA = fingerprintOf('Error: expect(received).toBe(expected)\n\nExpected: "/mutend-dashboard/orders/1"\nReceived: "/mutend-dashboard/orders/1"');
+  const mutendRouteB = fingerprintOf('Error: expect(received).toBe(expected)\n\nExpected: "/mutend-dashboard/orders/1"\nReceived: "/mutend-dashboard/orders/2"');
+  assert.notEqual(mutendRouteA, mutendRouteB);
+  const mutendUrlA = fingerprintOf('Error: expect(locator).toHaveURL(expected)\n\nExpected: "http://127.0.0.1:4173/mutend-orders/42"\nReceived: "http://127.0.0.1:4173/mutend-orders/42"');
+  const mutendUrlB = fingerprintOf('Error: expect(locator).toHaveURL(expected)\n\nExpected: "http://127.0.0.1:4173/mutend-orders/42"\nReceived: "http://127.0.0.1:4173/mutend-orders/43"');
+  assert.notEqual(mutendUrlA, mutendUrlB);
 });
 
 test("REGRESSION: meaningful whitespace differences change the fingerprint", () => {
@@ -268,11 +280,11 @@ test("REGRESSION: meaningful whitespace differences change the fingerprint", () 
 
 test("equivalent failures in different temporary cell directories fingerprint identically", () => {
   const base = 'Error: expect(received).toBe(expected)\n\nExpected: "/checkout"\nReceived: "/cart"';
-  const first = fingerprintOf(`${base}\n    at Object.<anonymous> (/tmp/mutend-aaaaaa1/cell-B-1/e2e/slots.spec.ts:7:19)`);
-  const confirm = fingerprintOf(`${base}\n    at Object.<anonymous> (/tmp/opencode/mutend-zzzzzz9/cell-B-confirm-2/e2e/slots.spec.ts:7:19)`);
+  const first = fingerprintOf(`${base}\n    at Object.<anonymous> (/tmp/mutend-aaaaaa/cell-B-1/e2e/slots.spec.ts:7:19)`);
+  const confirm = fingerprintOf(`${base}\n    at Object.<anonymous> (/tmp/opencode/mutend-zzzzzz/cell-B-confirm-2/e2e/slots.spec.ts:7:19)`);
   assert.equal(first, confirm);
-  const bareFirst = fingerprintOf(`${base}\nmissing file /tmp/mutend-aaaaaa1/cell-B-1/data.json`);
-  const bareConfirm = fingerprintOf(`${base}\nmissing file /tmp/mutend-zzzzzz9/cell-B-confirm-2/data.json`);
+  const bareFirst = fingerprintOf(`${base}\nmissing file /tmp/mutend-aaaaaa/cell-B-1/data.json`);
+  const bareConfirm = fingerprintOf(`${base}\nmissing file /tmp/mutend-zzzzzz/cell-B-confirm-2/data.json`);
   assert.equal(bareFirst, bareConfirm);
 });
 
@@ -304,6 +316,29 @@ test("reporter-truncated messages use their completeness digest for confirmation
   const noDigest = classifyCell(failEvidence(longMessage.slice(0, 1500), [truncatedStep(null)], [truncatedError(null)]), TARGET, 1);
   assert.equal(noDigest.kind, "inconclusive");
   assert.equal(noDigest.reasonCode, "evidence_incomplete");
+});
+
+test("REGRESSION: truncated digests are over normalized text, so equivalent cell paths digest identically", () => {
+  // Mirror the reporter's digest: SHA-256 of the fingerprint-normalized complete message.
+  const reporterDigest = (full: string): string => createHash("sha256")
+    .update(full.replace(/\r\n?/g, "\n").replace(/\S+\.(?:ts|tsx|js|jsx|mjs|cjs|mts|cts):\d+:\d+/g, "<location>").replace(/[^\s"'()<>]*\/mutend-[A-Za-z0-9]{6}\/cell-[^\s"'()<>]*/g, "<path>").trim())
+    .digest("hex");
+  const prefix = `Error: expect(received).toBe(expected)\n\nExpected: "${"a".repeat(1600)}"\nReceived: "/cart"\nlog: `;
+  const fullA = `${prefix}/tmp/mutend-aaaaaa/cell-B-1/data.json`;
+  const fullB = `${prefix}/tmp/mutend-zzzzzz/cell-B-confirm-2/data.json`;
+  const fullC = `${prefix}totally-different-tail-value`;
+  assert.ok(fullA.length > 1500);
+  const truncated = (full: string, digest: string) => failEvidence(
+    full.slice(0, 1500),
+    [{ ...expectStep(7, full.slice(0, 1500)), errorMessageTruncated: true, errorMessageDigest: digest }],
+    [{ ...evidenceError(full.slice(0, 1500), "e2e/slots.spec.ts", 7, stepColumn(7)), truncated: true, messageDigest: digest }],
+  );
+  const a = classifyCell(truncated(fullA, reporterDigest(fullA)), TARGET, 1);
+  const b = classifyCell(truncated(fullB, reporterDigest(fullB)), TARGET, 1);
+  const c = classifyCell(truncated(fullC, reporterDigest(fullC)), TARGET, 1);
+  assert.equal(a.kind, "target_failure");
+  assert.equal(a.fingerprint, b.fingerprint, "equivalent failures in different cells must confirm as reproduced");
+  assert.notEqual(a.fingerprint, c.fingerprint, "meaningfully different tails must not confirm as reproduced");
 });
 
 test("material reporter truncation (steps/errors) is inconclusive, never a pass or detection", () => {

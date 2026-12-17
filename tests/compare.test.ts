@@ -9,8 +9,9 @@ function cell(
   fingerprint: string | null = null,
   expected: string | null = null,
   received: string | null = null,
+  targetColumn: number | null = null,
 ): CellDecisionInput {
-  return { cell: letter, kind, reasonCode, assertionLine: 7, fingerprint, expected, received };
+  return { cell: letter, kind, reasonCode, assertionLine: 7, fingerprint, expected, received, targetColumn };
 }
 
 test("A must validly pass, otherwise inconclusive", () => {
@@ -93,6 +94,31 @@ test("confirmation consistency compares outcomes, locations and fingerprints", (
   assert.equal(runsConsistent(first, differentLine).consistent, false);
 });
 
+test("REGRESSION: different target columns across a pair are ambiguous even when each cell saw one expect", () => {
+  // Baseline executed the expect at column 16; the mutant executed a
+  // different expect at column 50 on the same line (control-flow change).
+  const detectedMismatch = compareCells([cell("A", "valid_pass", null, null, null, null, 16), cell("B", "target_failure", null, "fp", null, null, 50)], false);
+  assert.equal(detectedMismatch.observation, "inconclusive");
+  assert.equal(detectedMismatch.reasonCode, "ambiguous_failure");
+
+  const passMismatch = compareCells([cell("A", "valid_pass", null, null, null, null, 16), cell("B", "valid_pass", null, null, null, null, 50)], false);
+  assert.equal(passMismatch.observation, "inconclusive");
+  assert.equal(passMismatch.reasonCode, "ambiguous_failure");
+
+  const candidateMismatch = compareCells([
+    cell("A", "valid_pass", null, null, null, null, 16),
+    cell("B", "valid_pass", null, null, null, null, 16),
+    cell("C", "valid_pass", null, null, null, null, 20),
+    cell("D", "target_failure", null, "fp", null, null, 44),
+  ], true);
+  assert.equal(candidateMismatch.observation, "inconclusive");
+  assert.equal(candidateMismatch.reasonCode, "ambiguous_failure");
+
+  // Same column across the pair stays conclusive.
+  const matching = compareCells([cell("A", "valid_pass", null, null, null, null, 16), cell("B", "target_failure", null, "fp", null, null, 16)], false);
+  assert.equal(matching.observation, "detected_at_target");
+});
+
 test("confirmation disagreement explains the differing cell and values concisely", () => {
   const first = {
     observation: "improvement_observed" as const,
@@ -115,4 +141,21 @@ test("confirmation disagreement explains the differing cell and values concisely
   assert.match(fingerprintDetail.detail ?? "", /Cell D assertion fingerprint differs\./);
   assert.match(fingerprintDetail.detail ?? "", /First run: expected "\/checkout", received "\/cart"/);
   assert.match(fingerprintDetail.detail ?? "", /confirmation: expected "\/checkout", received "\/login"/);
+
+  // Early-stop length mismatch: the first differing cell in the common
+  // prefix is named, not just the length difference.
+  const stoppedEarly = {
+    observation: "detected_at_target" as const,
+    cells: [cell("A", "valid_pass"), cell("B", "target_failure", null, "fp")],
+  };
+  const lengthDetail = runsConsistent(first, stoppedEarly);
+  assert.equal(lengthDetail.consistent, false);
+  assert.match(lengthDetail.detail ?? "", /Cell B outcome differs: first run passed, confirmation failed_at_target\./);
+
+  const prefixAgreeing = {
+    observation: "improvement_observed" as const,
+    cells: [cell("A", "valid_pass"), cell("B", "valid_pass"), cell("C", "valid_pass")],
+  };
+  const lengthOnly = runsConsistent(first, prefixAgreeing);
+  assert.match(lengthOnly.detail ?? "", /different lengths \(first run 4 cells, confirmation 3 cells\)/);
 });
